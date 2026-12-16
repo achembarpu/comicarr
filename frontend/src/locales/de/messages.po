@@ -1682,6 +1682,10 @@ msgstr "KI-Status"
 msgid "All"
 msgstr "Alle"
 
+#: src/pages/EbooksPage.tsx
+msgid "All ebooks"
+msgstr ""
+
 #: src/components/import/ImportTable.tsx
 msgid "All files have been imported or there are no files to import."
 msgstr "Alle Dateien wurden importiert oder es gibt keine Dateien zum Importieren."
@@ -1780,6 +1784,10 @@ msgstr "Beliebig"
 #: src/pages/AttentionPage.tsx
 msgid "any age"
 msgstr "beliebiges Alter"
+
+#: src/pages/EbooksPage.tsx
+msgid "Any matching edition"
+msgstr ""
 
 #: src/lib/wantedPacing.ts
 msgid "any moment now"
@@ -2042,6 +2050,14 @@ msgstr "Annuals beim Überwachen von Serien automatisch einbeziehen"
 #: src/components/settings/InterfaceTab.tsx
 msgid "Automatically open browser when Comicarr starts"
 msgstr "Browser beim Start von Comicarr automatisch öffnen"
+
+#: src/pages/EbooksPage.tsx
+msgid "Automatically search monitored wanted ebooks"
+msgstr ""
+
+#: src/pages/EbooksPage.tsx
+msgid "Available"
+msgstr ""
 
 #: src/components/onboarding/OnboardingDialog.tsx
 msgid "back"
@@ -2392,6 +2408,10 @@ msgstr "Chat-Anfrage fehlgeschlagen ({status})."
 msgid "Chat request failed."
 msgstr "Chat-Anfrage fehlgeschlagen."
 
+#: src/pages/EbooksPage.tsx
+msgid "Check download"
+msgstr ""
+
 #: src/components/settings/AboutTab.tsx
 msgid "Check for updates"
 msgstr "Nach Updates suchen"
@@ -2487,6 +2507,10 @@ msgstr "Wähle in den Einstellungen einen Importordner, um neue Dateien automati
 msgid "Choose an import folder to watch for new files"
 msgstr "Wähle einen Importordner, der auf neue Dateien überwacht wird"
 
+#: src/pages/EbooksPage.tsx
+msgid "Choose edition"
+msgstr ""
+
 #: src/components/ai/ChatComposer.tsx
 msgid "Choose JPEG, PNG, or WebP images."
 msgstr "Wähle JPEG-, PNG- oder WebP-Bilder."
@@ -2549,6 +2573,14 @@ msgstr "Leere den Filter oder wähle einen anderen Tag, um die ganze Woche zu se
 #: src/pages/ImportPage.tsx
 msgid "Clear the filter to see every group in this tab."
 msgstr "Leere den Filter, um alle Gruppen in diesem Tab zu sehen."
+
+#: src/pages/EbooksPage.tsx
+msgid "Clear tracking"
+msgstr ""
+
+#: src/pages/EbooksPage.tsx
+msgid "Clear tracking after checking or removing the job in the download client."
+msgstr ""
 
 #: src/components/settings/LogsTab.tsx
 msgid "Cleared the log view. No log file is being written to disk."
@@ -2830,6 +2862,10 @@ msgstr "Vollständige Treffer"
 msgid "Completed"
 msgstr "Abgeschlossen"
 
+#: src/pages/EbooksPage.tsx
+msgid "Completed download directory"
+msgstr ""
+
 #: src/components/activity/timeline/sentences.ts
 msgid "completed download file was not found (path or storage mapping)"
 msgstr "fertige Download-Datei wurde nicht gefunden (Pfad- oder Speicherzuordnung)"
@@ -2918,6 +2954,10 @@ msgstr "bestätigen"
 #: src/components/storyarcs/ArcIssueTable.tsx
 msgid "Confirm"
 msgstr "Bestätigen"
+
+#: src/pages/EbooksPage.tsx
+msgid "Confirm clear"
+msgstr ""
 
 #: src/components/storyarcs/ArcHeader.tsx
 msgid "Confirm delete"
@@ -3502,6 +3542,7 @@ msgid "Done."
 msgstr "Fertig."
 
 #: src/lib/healthBand.ts
+#: src/pages/EbooksPage.tsx
 msgid "Download"
 msgstr "Herunterladen"
 
@@ -3578,6 +3619,7 @@ msgstr "Downloader nicht erreichbar"
 #: src/components/series/MangaVolumes.tsx
 #: src/components/series/SeriesRowPopovers.tsx
 #: src/lib/releaseState.ts
+#: src/pages/EbooksPage.tsx
 msgid "Downloading"
 msgstr "Wird heruntergeladen"
 
@@ -3642,6 +3684,30 @@ msgstr "Früher"
 msgid "Earlier files are still read from {folders}."
 msgstr "Ältere Dateien werden weiterhin aus {folders} gelesen."
 
+#: src/pages/EbooksPage.tsx
+msgid "Ebook library directory"
+msgstr ""
+
+#: src/pages/EbooksPage.tsx
+msgid "Ebook settings"
+msgstr ""
+
+#: src/pages/EbooksPage.tsx
+msgid "Ebook settings saved."
+msgstr ""
+
+#: src/pages/EbooksPage.tsx
+msgid "Ebook views"
+msgstr ""
+
+#: src/components/series/LibraryTabs.tsx
+msgid "Ebooks"
+msgstr ""
+
+#: src/pages/EbooksPage.tsx
+msgid "Ebooks use the Prowlarr, qBittorrent and SABnzbd connections in Comicarr settings."
+msgstr ""
+
 #: src/components/shelf/ShelfSheet.tsx
 msgid "Edit"
 msgstr "Bearbeiten"
@@ -3669,6 +3735,10 @@ msgstr "Bereich bearbeiten"
 #: src/components/series/MangaVolumes.tsx
 msgid "Edit the chapters in volume {number}"
 msgstr "Kapitel von Band {number} bearbeiten"
+
+#: src/pages/EbooksPage.tsx
+msgid "Edition for {title}"
+msgstr ""
 
 #: src/components/settings/NotificationsTab.tsx
 msgid "Email"
@@ -3766,6 +3836,10 @@ msgstr "Torznab-Indexer {index} aktivieren"
 msgid "Enable Torznab indexers"
 msgstr "Torznab-Indexer aktivieren"
 
+#: src/pages/EbooksPage.tsx
+msgid "Enable Usenet downloads"
+msgstr ""
+
 #: src/components/settings/NotificationsTab.tsx
 msgid "Encryption"
 msgstr "Verschlüsselung"
@@ -3819,6 +3893,10 @@ msgstr "Gib den SABnzbd-API-Schlüssel erneut ein, wenn du den Server änderst"
 #: src/components/settings/ApiTab.tsx
 msgid "Enter your 40-character Comic Vine API key"
 msgstr "Gib deinen 40-stelligen Comic-Vine-API-Schlüssel ein"
+
+#: src/pages/EbooksPage.tsx
+msgid "EPUB"
+msgstr ""
 
 #: src/components/series/MangaVolumes.tsx
 #: src/components/series/SeriesTable.tsx
@@ -4210,6 +4288,10 @@ msgstr "Nach Aktivität filtern"
 msgid "Filter by age"
 msgstr "Nach Alter filtern"
 
+#: src/pages/EbooksPage.tsx
+msgid "Filter by author"
+msgstr ""
+
 #: src/pages/AttentionPage.tsx
 msgid "Filter by series or reason…"
 msgstr "Nach Serie oder Grund filtern…"
@@ -4245,6 +4327,10 @@ msgstr "Ausgaben filtern"
 #: src/components/settings/LogsTab.tsx
 msgid "Filter log lines"
 msgstr "Protokollzeilen filtern"
+
+#: src/pages/EbooksPage.tsx
+msgid "Filter my ebooks"
+msgstr ""
 
 #: src/pages/AttentionPage.tsx
 msgid "Filter needs attention"
@@ -4299,6 +4385,14 @@ msgstr "Gesuchte Ausgaben filtern…"
 msgid "Find a series, run an action, or go to a page"
 msgstr "Finde eine Serie, führe eine Aktion aus oder öffne eine Seite"
 
+#: src/pages/EbooksPage.tsx
+msgid "Find an ebook to add it to your library."
+msgstr ""
+
+#: src/pages/EbooksPage.tsx
+msgid "Find and download"
+msgstr ""
+
 #: src/pages/SearchPage.tsx
 msgid "find comics and manga to add"
 msgstr "Comics und Manga zum Hinzufügen finden"
@@ -4306,6 +4400,10 @@ msgstr "Comics und Manga zum Hinzufügen finden"
 #: src/pages/SearchPage.tsx
 msgid "Find comics to add"
 msgstr "Comics zum Hinzufügen finden"
+
+#: src/pages/EbooksPage.tsx
+msgid "Find ebooks"
+msgstr ""
 
 #: src/pages/SearchPage.tsx
 msgid "Find manga to add"
@@ -4697,6 +4795,10 @@ msgstr "Importieren"
 msgid "Import {label}"
 msgstr "{label} importieren"
 
+#: src/pages/EbooksPage.tsx
+msgid "Import an EPUB"
+msgstr ""
+
 #: src/components/import/ImportPickPanel.tsx
 msgid "Import as {series}"
 msgstr "Als {series} importieren"
@@ -4852,6 +4954,7 @@ msgid "in your library"
 msgstr "in deiner Bibliothek"
 
 #: src/components/ai/ChatMessage.tsx
+#: src/pages/EbooksPage.tsx
 msgid "In your library"
 msgstr "In deiner Bibliothek"
 
@@ -5192,6 +5295,7 @@ msgstr "Stufe"
 #: src/components/layout/CommandPalette.tsx
 #: src/components/layout/MobileTabBar.tsx
 #: src/components/series/SeriesTable.tsx
+#: src/pages/EbooksPage.tsx
 #: src/pages/IssueDetailPage.tsx
 #: src/pages/SearchPage.tsx
 #: src/pages/SeriesDetailPage.tsx
@@ -5209,6 +5313,10 @@ msgstr "BIBLIOTHEK · LEER"
 #: src/components/ai/ChatThreadList.tsx
 msgid "library assistant"
 msgstr "Bibliotheksassistent"
+
+#: src/pages/EbooksPage.tsx
+msgid "Library filter"
+msgstr ""
 
 #: src/components/series/SeriesFolder.tsx
 #: src/components/settings/MediaManagementTab.tsx
@@ -5298,6 +5406,18 @@ msgstr "Chat wird geladen"
 #: src/pages/ChatPage.tsx
 msgid "Loading conversation"
 msgstr "Unterhaltung wird geladen"
+
+#: src/pages/EbooksPage.tsx
+msgid "Loading ebook settings…"
+msgstr ""
+
+#: src/pages/EbooksPage.tsx
+msgid "Loading ebooks…"
+msgstr ""
+
+#: src/pages/EbooksPage.tsx
+msgid "Loading editions…"
+msgstr ""
 
 #: src/components/settings/SearchTab.tsx
 msgid "Loading indexers…"
@@ -5454,6 +5574,10 @@ msgstr "Wartung"
 #: src/components/settings/ApiTab.tsx
 msgid "MAL Client ID"
 msgstr "MAL-Client-ID"
+
+#: src/pages/EbooksPage.tsx
+msgid "Manage"
+msgstr ""
 
 #: src/components/data-table/cells/CoverCell.tsx
 #: src/components/queue/WantedBySeries.tsx
@@ -5834,9 +5958,14 @@ msgstr "Modellkennung für KI-Anfragen"
 msgid "Model Name"
 msgstr "Modellname"
 
+#: src/pages/EbooksPage.tsx
 #: src/pages/SeriesDetailPage.tsx
 msgid "Monitor"
 msgstr "Überwachen"
+
+#: src/pages/EbooksPage.tsx
+msgid "Monitoring paused"
+msgstr ""
 
 #: src/components/activity/timeline/AttentionBand.tsx
 msgid "more"
@@ -5915,6 +6044,10 @@ msgstr "Wird gerade verschoben"
 #: src/components/settings/AcquisitionHealthTab.tsx
 msgid "Mutating controls are disabled until the owning operation releases it."
 msgstr "Ändernde Bedienelemente sind gesperrt, bis der zuständige Vorgang die Sperre freigibt."
+
+#: src/pages/EbooksPage.tsx
+msgid "My ebooks"
+msgstr ""
 
 #: src/components/settings/ApiTab.tsx
 msgid "MyAnimeList"
@@ -6077,6 +6210,10 @@ msgstr "Kein API-Schlüssel eingerichtet"
 msgid "No attachments"
 msgstr "Keine Anhänge"
 
+#: src/pages/EbooksPage.tsx
+msgid "No books matched your search."
+msgstr ""
+
 #: src/components/ai/ChatThreadList.tsx
 msgid "No chats match “{filter}”."
 msgstr "Keine Chats passen zu „{filter}“."
@@ -6136,6 +6273,10 @@ msgstr "Noch keine Download-Route eingerichtet. Aktiviere in den Einstellungen e
 #: src/components/settings/AcquisitionHealthTab.tsx
 msgid "No durable acquisition runs have been recorded yet."
 msgstr "Es wurden noch keine dauerhaften Beschaffungsläufe aufgezeichnet."
+
+#: src/pages/EbooksPage.tsx
+msgid "No ebooks match these filters."
+msgstr ""
 
 #: src/pages/SeriesDetailPage.tsx
 msgid "No eligible missing issues remain to search."
@@ -6217,6 +6358,10 @@ msgstr "Kein Treffer für „{title}“, der nicht schon in deiner Bibliothek is
 #: src/components/releases/ReleaseReviewSheet.tsx
 msgid "No matcher explanation was returned."
 msgstr "Es wurde keine Erklärung der Zuordnung zurückgegeben."
+
+#: src/pages/EbooksPage.tsx
+msgid "No matching EPUB releases."
+msgstr ""
 
 #: src/pages/ActivityPage.tsx
 msgid "No matching history"
@@ -7027,6 +7172,10 @@ msgstr "Nachbearbeitung fehlgeschlagen"
 msgid "Post-processing queued"
 msgstr "Nachbearbeitung eingereiht"
 
+#: src/pages/EbooksPage.tsx
+msgid "Prefer torrents"
+msgstr ""
+
 #: src/components/settings/SearchTab.tsx
 msgid "Preferred Quality"
 msgstr "Bevorzugte Qualität"
@@ -7146,6 +7295,10 @@ msgstr "Prowlarr-API-Schlüssel"
 #: src/components/settings/ProwlarrSettings.tsx
 msgid "Prowlarr categories"
 msgstr "Prowlarr-Kategorien"
+
+#: src/pages/EbooksPage.tsx
+msgid "Prowlarr ebook categories"
+msgstr ""
 
 #: src/components/settings/ProwlarrSettings.tsx
 msgid "Prowlarr URL"
@@ -7623,6 +7776,10 @@ msgstr "Reparatur gestartet; ihr dauerhafter Zustand wird aktualisiert."
 msgid "Replace spaces with underscores"
 msgstr "Leerzeichen durch Unterstriche ersetzen"
 
+#: src/pages/EbooksPage.tsx
+msgid "Request ebook"
+msgstr ""
+
 #: src/components/settings/AiTab.tsx
 msgid "Requests Per Minute"
 msgstr "Anfragen pro Minute"
@@ -8009,6 +8166,10 @@ msgstr "Speicherpfad für Ordner {number}"
 msgid "Save providers"
 msgstr "Anbieter speichern"
 
+#: src/pages/EbooksPage.tsx
+msgid "Save settings"
+msgstr ""
+
 #: src/components/settings/DownloadClientsTab.tsx
 msgid "Save to test these settings."
 msgstr "Speichere, um diese Einstellungen zu testen."
@@ -8341,6 +8502,10 @@ msgstr "Jetzt suchen"
 msgid "Search now…"
 msgstr "Jetzt suchen…"
 
+#: src/pages/EbooksPage.tsx
+msgid "Search Open Library"
+msgstr ""
+
 #: src/components/layout/AppSidebar.tsx
 msgid "Search or add"
 msgstr "Suchen / Neu"
@@ -8389,6 +8554,10 @@ msgstr "Suchanbieter geändert"
 #: src/components/series/SeriesSearchProviders.tsx
 msgid "Search providers follow the global order again"
 msgstr "Die Suchanbieter folgen wieder der globalen Reihenfolge"
+
+#: src/pages/EbooksPage.tsx
+msgid "Search releases"
+msgstr ""
 
 #: src/pages/SeriesDetailPage.tsx
 msgid "Search result"
@@ -8506,9 +8675,17 @@ msgstr "{label} wird gesucht"
 msgid "Searching for this issue again."
 msgstr "Diese Ausgabe wird erneut gesucht."
 
+#: src/pages/EbooksPage.tsx
+msgid "Searching indexers…"
+msgstr ""
+
 #: src/components/activity/timeline/attentionStage.ts
 msgid "Searching is blocked right now. Check Activity → Health for the cause."
 msgstr "Die Suche ist gerade blockiert. Die Ursache steht unter Aktivität → Zustand."
+
+#: src/pages/EbooksPage.tsx
+msgid "Searching Open Library…"
+msgstr ""
 
 #: src/components/releases/ReleaseReviewSheet.tsx
 msgid "Searching providers"
@@ -9699,6 +9876,10 @@ msgstr "Titel"
 msgid "Title"
 msgstr "Titel"
 
+#: src/pages/EbooksPage.tsx
+msgid "Title, author or ISBN"
+msgstr ""
+
 #: src/components/settings/NotificationsTab.tsx
 msgid "To Address"
 msgstr "Empfängeradresse"
@@ -9729,6 +9910,7 @@ msgstr "Token von BotFather"
 #: src/components/settings/DownloadClientsTab.tsx
 #: src/components/settings/ProviderOrderSettings.tsx
 #: src/lib/downloadClients.ts
+#: src/pages/EbooksPage.tsx
 msgid "Torrent"
 msgstr "Torrent"
 
@@ -10049,6 +10231,10 @@ msgstr "nicht erreichbar"
 msgid "Unreachable"
 msgstr "Nicht erreichbar"
 
+#: src/pages/EbooksPage.tsx
+msgid "Unrequested"
+msgstr ""
+
 #: src/pages/AttentionPage.tsx
 msgid "unresolved only · History keeps the full ledger"
 msgstr "nur ungelöste · der Verlauf behält das vollständige Register"
@@ -10108,6 +10294,10 @@ msgstr "Aktualisiert"
 #: src/components/settings/AboutTab.tsx
 msgid "Updates"
 msgstr "Updates"
+
+#: src/pages/EbooksPage.tsx
+msgid "Updating book…"
+msgstr ""
 
 #: src/lib/updateGuidance.ts
 msgid "Upgrade this source install to {tag} from the GitHub release (reinstall or replace the tree from that tag). Do not run in-app tarball overwrite commands."
@@ -10186,6 +10376,7 @@ msgstr "Verwende diesen Schlüssel in API-Anfragen und Integrationen"
 #: src/components/settings/ProviderOrderSettings.tsx
 #: src/components/settings/ProwlarrSettings.tsx
 #: src/lib/downloadClients.ts
+#: src/pages/EbooksPage.tsx
 msgid "Usenet"
 msgstr "Usenet"
 
@@ -10401,6 +10592,7 @@ msgstr "gesucht"
 #: src/components/storyarcs/ArcIssueRow.tsx
 #: src/lib/issueLedger.ts
 #: src/lib/statusTone.ts
+#: src/pages/EbooksPage.tsx
 #: src/pages/SeriesDetailPage.tsx
 #: src/pages/WantedPage.tsx
 msgid "Wanted"

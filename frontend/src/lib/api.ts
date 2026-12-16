@@ -410,7 +410,9 @@ export async function apiRequest<T = unknown>(
     signal,
   };
 
-  if (body && method !== "GET") {
+  if (body instanceof FormData && method !== "GET") {
+    options.body = body;
+  } else if (body && method !== "GET") {
     (options.headers as Record<string, string>)["Content-Type"] =
       "application/json";
     options.body = JSON.stringify(body);

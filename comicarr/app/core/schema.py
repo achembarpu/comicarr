@@ -64,6 +64,8 @@ _REVISION_INTRODUCED_TABLES = {
     "0018_mcp_tool_calls": frozenset({"mcp_tool_calls"}),
     "0022_manga_volumes": frozenset({"manga_volumes"}),
     "0024_physical_copies": frozenset({"physical_copies"}),
+    "0025_storyarcs_empty_rows": frozenset(),
+    "0026_ebooks": frozenset({"ebooks", "ebook_editions", "ebook_jobs", "ebook_settings"}),
 }
 _READINGLIST_TO_STORYARCS_COLUMNS = (
     "StoryArcID",

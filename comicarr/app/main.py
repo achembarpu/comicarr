@@ -427,6 +427,7 @@ def create_app():
     from comicarr.app.attention.router import router as attention_router
     from comicarr.app.dashboard.router import router as dashboard_router
     from comicarr.app.downloads.router import router as downloads_router
+    from comicarr.app.ebooks.router import router as ebook_router
     from comicarr.app.indexer_sync.router import router as indexer_sync_router
     from comicarr.app.metadata.router import router as metadata_router
     from comicarr.app.opds.router import router as opds_router
@@ -450,6 +451,7 @@ def create_app():
     app.include_router(search_router)
     app.include_router(downloads_router)
     app.include_router(opds_router)
+    app.include_router(ebook_router)
     app.include_router(indexer_sync_router)
 
     app.state.mcp = McpEndpoint(lambda: app.state.ctx)

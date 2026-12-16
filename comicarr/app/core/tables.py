@@ -1183,7 +1183,58 @@ Index("ai_chat_messages_thread_created", ai_chat_messages.c.thread_id, ai_chat_m
 Index("ai_chat_attachments_message", ai_chat_attachments.c.message_id)
 Index("ai_chat_attachments_thread_created", ai_chat_attachments.c.thread_id, ai_chat_attachments.c.created_at)
 
+ebook_settings = Table(
+    "ebook_settings",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("root", Text, nullable=False),
+    Column("download_root", Text, nullable=False),
+    Column("categories", String(128), nullable=False),
+    Column("torrent_first", Integer, nullable=False),
+    Column("usenet", Integer, nullable=False),
+    Column("automatic", Integer, nullable=False),
+)
+
+ebooks = Table(
+    "ebooks",
+    metadata,
+    Column("id", String(32), primary_key=True),
+    Column("title", Text, nullable=False),
+    Column("authors", Text, nullable=False),
+    Column("monitored", Integer, nullable=False),
+    Column("wanted", Integer, nullable=False),
+    Column("checked_at", String(32)),
+    Column("imported_at", String(32)),
+    Column("message", Text),
+)
+
+ebook_editions = Table(
+    "ebook_editions",
+    metadata,
+    Column("book_id", String(32), primary_key=True),
+    Column("id", String(32), nullable=False),
+    Column("title", Text, nullable=False),
+    Column("isbn", String(13)),
+    Column("publisher", Text),
+    Column("published", Text),
+)
+
+ebook_jobs = Table(
+    "ebook_jobs",
+    metadata,
+    Column("book_id", String(32), primary_key=True),
+    Column("token", String(32), nullable=False),
+    Column("protocol", String(16), nullable=False),
+    Column("title", Text, nullable=False),
+    Column("client_id", String(128)),
+)
+
+
 TABLE_MAP = {
+    "ebook_settings": ebook_settings,
+    "ebooks": ebooks,
+    "ebook_editions": ebook_editions,
+    "ebook_jobs": ebook_jobs,
     "comics": comics,
     "issues": issues,
     "annuals": annuals,

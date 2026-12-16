@@ -1,0 +1,174 @@
+#  Copyright (C) 2025–2026 Comicarr contributors
+#
+#  This file is part of Comicarr.
+#
+#  Comicarr is free software: you can redistribute it and/or modify
+#  it under the terms of the GNU General Public License as published by
+#  the Free Software Foundation, either version 3 of the License, or
+#  (at your option) any later version.
+
+
+"""Authenticated ebook discovery, requests, downloads and library management."""
+
+import re
+from typing import Annotated
+
+import requests
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from pydantic import BaseModel, Field
+from starlette.responses import FileResponse
+
+from comicarr.app.core.security import require_session
+from comicarr.app.ebooks import acquisition, epub, metadata, service
+
+router = APIRouter(prefix="/api/ebooks", tags=["ebooks"], dependencies=[Depends(require_session)])
+
+
+class Settings(BaseModel):
+    root: str = Field(max_length=4096)
+    download_root: str = Field(max_length=4096)
+    categories: str = Field(pattern=r"^\d+(,\d+)*$", max_length=128)
+    torrent_first: bool
+    usenet: bool
+    automatic: bool
+
+
+class BookRequest(BaseModel):
+    id: str = Field(pattern=r"^OL[0-9]+W$", max_length=32)
+    edition_id: str | None = Field(default=None, pattern=r"^OL[0-9]+M$", max_length=32)
+    monitored: bool = True
+    wanted: bool = True
+
+
+class BookFlags(BaseModel):
+    monitored: bool | None = None
+    wanted: bool | None = None
+
+
+class Grab(BaseModel):
+    release_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
+def _book(book_id):
+    book = service.get_book(book_id) if metadata.WORK_ID.fullmatch(book_id) else None
+    if not book:
+        raise HTTPException(404, "Ebook request not found.")
+    return book
+
+
+def _provider(call, *args, **kwargs):
+    try:
+        return call(*args, **kwargs)
+    except requests.HTTPError as e:
+        if e.response is not None and e.response.status_code == 404:
+            raise HTTPException(404, "Open Library could not find this book or edition.") from e
+        raise HTTPException(502, "Open Library returned an error.") from e
+    except (requests.RequestException, KeyError, TypeError) as e:
+        raise HTTPException(502, "Open Library is unavailable or returned invalid metadata.") from e
+    except acquisition.ProviderError as e:
+        raise HTTPException(502, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+
+
+@router.get("/settings")
+def get_settings():
+    return service.settings()
+
+
+@router.put("/settings")
+def save_settings(payload: Settings):
+    return _provider(service.configure, payload.model_dump())
+
+
+@router.get("/search")
+def search(
+    q: Annotated[str, Query(min_length=1, max_length=250)],
+    author: Annotated[str, Query(max_length=250)] = "",
+):
+    q = q.strip()
+    if not q:
+        raise HTTPException(422, "Enter a title, author or ISBN.")
+    return _provider(metadata.search, q, author.strip())
+
+
+@router.get("/editions/{work_id}")
+def list_editions(work_id: str):
+    if not metadata.WORK_ID.fullmatch(work_id):
+        raise HTTPException(404, "Open Library work not found.")
+    return _provider(metadata.editions, work_id)
+
+
+@router.get("")
+def library():
+    return [service.detail(book) for book in service.library()]
+
+
+@router.post("", status_code=201)
+def request_book(payload: BookRequest):
+    return _provider(service.add, payload.id, payload.edition_id, payload.monitored, payload.wanted)
+
+
+@router.patch("/{book_id}")
+def update_book(book_id: str, payload: BookFlags):
+    with service.LOCK:
+        book = _book(book_id)
+        changes = payload.model_dump(exclude_none=True)
+        if changes.get("wanted"):
+            if service.library_file(book):
+                raise HTTPException(409, "This book already has an EPUB.")
+            changes.update(checked_at=None, imported_at=None)
+        if changes:
+            service.change(book_id, **changes)
+        return service.detail(_book(book_id))
+
+
+@router.get("/{book_id}/releases")
+def release_search(book_id: str):
+    return [
+        {key: value for key, value in item.items() if key != "link"}
+        for item in _provider(acquisition.releases, _book(book_id))
+    ]
+
+
+@router.post("/{book_id}/grab")
+def grab(book_id: str, payload: Grab):
+    return _provider(acquisition.grab, _book(book_id), payload.release_id)
+
+
+@router.post("/{book_id}/check")
+def check_download(book_id: str):
+    _book(book_id)
+    acquisition.reconcile(book_id)
+    return service.detail(_book(book_id))
+
+
+@router.delete("/{book_id}/download")
+def clear_download(book_id: str):
+    with service.LOCK:
+        _book(book_id)
+        service.clear_job(book_id, "Download tracking cleared. The client job was left in place.")
+        return service.detail(_book(book_id))
+
+
+@router.post("/{book_id}/import")
+def upload_epub(book_id: str, file: Annotated[UploadFile, File()]):
+    if not file.filename or not re.search(r"\.epub$", file.filename, re.I):
+        raise HTTPException(415, "Choose an EPUB file.")
+    if file.size and file.size > epub.MAX_BYTES:
+        raise HTTPException(413, "EPUB exceeds the size limit.")
+    try:
+        return service.import_stream(_book(book_id), file.file)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    except OSError as e:
+        raise HTTPException(409, "Could not write to the ebook library directory.") from e
+
+
+@router.api_route("/{book_id}/file", methods=["GET", "HEAD"])
+def download(book_id: str):
+    book = _book(book_id)
+    path = service.library_file(book)
+    if path is None:
+        raise HTTPException(404, "The EPUB is unavailable.")
+    return FileResponse(path, media_type=epub.MIME, filename=service.attachment_name(book))

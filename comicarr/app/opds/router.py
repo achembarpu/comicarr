@@ -29,6 +29,8 @@ from comicarr.app.core import db, logger, runtime
 from comicarr.app.core.context import AppContext, get_context
 from comicarr.app.core.security import require_opds_auth
 from comicarr.app.core.tables import annuals, comics, issues, manga_volumes, readlist, snatched, storyarcs
+from comicarr.app.ebooks import epub
+from comicarr.app.ebooks import service as ebook_service
 from comicarr.app.imports.scanutil import COMIC_EXTENSIONS
 from comicarr.app.manga.volumes import COVERING
 from comicarr.app.metadata import service as metadata_service
@@ -132,6 +134,7 @@ def _file_media_type(extension):
         ".cbz": "application/x-cbz",
         ".zip": "application/x-cbz",
         ".pdf": "application/pdf",
+        ".epub": epub.MIME,
     }.get(extension, "application/octet-stream")
 
 
@@ -195,6 +198,8 @@ def _feed_xml(feed):
         "  <id>%s</id>" % escape(str(feed.get("id", ""))),
         "  <updated>%s</updated>" % escape(str(feed.get("updated", ""))),
     ]
+    if feed.get("author"):
+        lines.append("  <author><name>%s</name></author>" % escape(str(feed["author"])))
     for link in feed.get("links", []):
         lines.append(
             "  "
@@ -324,6 +329,17 @@ def opds_root(request: Request, ctx: AppContext = Depends(get_context)):
             "rel": "subsection",
         }
     )
+
+    if ebook_service.settings()["root"]:
+        entries.append(
+            {
+                "title": "Ebooks",
+                "id": "urn:comicarr:ebooks",
+                "updated": ebook_service.now(),
+                "href": _opds_url("ebooks"),
+                "kind": "acquisition",
+            }
+        )
 
     if counts["publishers"] > 0:
         entries.append(
@@ -1362,3 +1378,50 @@ def _resolve_issue_file(issue_id):
 
     file_path = os.path.join(comic["ComicLocation"], issue["Location"])
     return file_path, os.path.basename(issue["Location"]), issue["IssueID"]
+
+
+@router.get("/ebooks", dependencies=[Depends(require_opds_auth)])
+def opds_ebooks(index: int = Query(0, ge=0)):
+    if not runtime.current().config.OPDS_ENABLE:
+        return _not_enabled()
+    page_size = max(1, _page_size())
+    books = [book for book in ebook_service.library() if ebook_service.library_file(book)]
+    links = [
+        _start_link(_opds_root()),
+        _self_link(_opds_url("ebooks", index=index or None)),
+        *_page_links(["ebooks"], index, page_size, len(books)),
+    ]
+    media = OPDS_MEDIA + "; kind=acquisition"
+    for link in links[1:]:
+        link["type"] = media
+    feed = {
+        "title": "Ebooks",
+        "id": "urn:comicarr:ebooks",
+        "updated": ebook_service.now(),
+        "author": "Comicarr",
+        "links": links,
+        "entries": [
+            {
+                "title": book["title"],
+                "id": "urn:comicarr:ebook:" + book["id"],
+                "updated": book["imported_at"],
+                "author": ", ".join(book["authors"]),
+                "href": _opds_url("ebooks", book["id"] + ".epub"),
+                "rel": "file",
+                "kind": "acquisition",
+            }
+            for book in books[index : index + page_size]
+        ],
+    }
+    return Response(content=_feed_xml(feed), media_type=media)
+
+
+@router.api_route("/ebooks/{book_id}.epub", methods=["GET", "HEAD"], dependencies=[Depends(require_opds_auth)])
+def opds_ebook_file(book_id: str):
+    if not runtime.current().config.OPDS_ENABLE:
+        return _not_enabled()
+    book = ebook_service.get_book(book_id)
+    path = ebook_service.library_file(book) if book else None
+    if path is None:
+        raise HTTPException(404, "The EPUB is unavailable.")
+    return FileResponse(path, media_type=epub.MIME, filename=ebook_service.attachment_name(book))
