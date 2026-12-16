@@ -447,7 +447,7 @@ class EvaluationSession:
             # A manga volume pass searches "<series> v01", but the release
             # parses as the plain series name, so comparing against the query
             # would fail every result. Match against the real name instead.
-            match_name = is_info.get("manga_match_name") or ComicName
+            match_name = is_info.get("manga_match_name") or is_info.get("manga_query_name") or ComicName
             manga_volume_pass = bool(is_info.get("manga_match_name"))
             nzbprov = is_info["nzbprov"]
             RSS = is_info["RSS"]
@@ -498,6 +498,11 @@ class EvaluationSession:
         _digits = re.compile(r"\d")
 
         ComicTitle = entry["title"]
+        if str(booktype or "").casefold() == "manga":
+            from comicarr.app.manga.acquisition import normalize_manga_search_name
+
+            match_name = normalize_manga_search_name(match_name)
+            ComicTitle = normalize_manga_search_name(ComicTitle)
         for subs in splitTitle:
             logger.fdebug("sub: %s" % subs)
             try:

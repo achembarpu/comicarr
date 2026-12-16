@@ -168,6 +168,32 @@ def test_chapter_terms_run_once_per_provider_and_the_plain_name_keeps_its_passes
     assert len(api) == 6
 
 
+@pytest.mark.parametrize("allow_packs", [True, False])
+def test_unfiltered_manga_search_adds_one_numbered_pack_query(passes, allow_packs):
+    with search.unfiltered_series_pass():
+        search.search_init(
+            "Spy×Family",
+            "2",
+            "2024",
+            "2024",
+            None,
+            "2024-01-01",
+            "2024-01-01",
+            "issue-2",
+            ComicID="comic-1",
+            allow_packs=allow_packs,
+            content_type="manga",
+            chapter_number="2",
+            volume_number="1",
+            evaluator=EvaluationSession(),
+        )
+
+    expected = [("Spy x Family", 0, "no")]
+    if allow_packs:
+        expected.append(("Spy x Family v01", 0, "no"))
+    assert passes == expected
+
+
 @pytest.fixture
 def prowlarr_calls(monkeypatch):
     calls = []
@@ -232,3 +258,49 @@ def test_a_chapter_term_is_sent_without_an_appended_number(prowlarr_calls, cmloo
 
     assert len(prowlarr_calls) == 1
     assert "query=example%20manga%20c002&" in prowlarr_calls[0]
+
+
+def test_numbered_pack_query_filters_before_chapter_evaluation(monkeypatch, prowlarr_calls):
+    provider = prowlarr.provider_entry(
+        types.SimpleNamespace(
+            PROWLARR_HOST="http://prowlarr.test:9696/",
+            PROWLARR_APIKEY="key",
+            PROWLARR_CATEGORIES="7000",
+            PROWLARR_VERIFY=False,
+        )
+    )
+    pack = {"title": "Spy x Family v01-15 + 098.1, 109-125 (2020-2025) (Digital)"}
+    unrelated = {"title": "Spy x Family v01 (2020) (Digital)"}
+    monkeypatch.setattr(prowlarr, "entries_from_response", lambda *_: [pack, unrelated])
+    seen = []
+
+    def evaluate(self, entries, info):
+        seen.append((entries, info["manga_query_name"], info["manga_match_name"], info["findcomiciss"]))
+        return types.SimpleNamespace(selected="no results")
+
+    monkeypatch.setattr(EvaluationSession, "evaluate", evaluate)
+    search.NZB_SEARCH(
+        "Spy x Family v01",
+        "2",
+        "2024",
+        "2024",
+        None,
+        "2024-01-01",
+        "2024-01-01",
+        {"Prowlarr": {"type": "torznab", "id": 202, "lastrun": 0, "active": True, "hits": 0}},
+        1,
+        "no",
+        "issue-2",
+        "0",
+        cmloopit=3,
+        RSS="no",
+        manual=True,
+        torznab_host=provider,
+        manga_series_name="Spy x Family",
+        manga_pack_term="Spy x Family v01",
+        evaluator=EvaluationSession(),
+    )
+
+    assert len(prowlarr_calls) == 1
+    assert "query=spy%20x%20family%20v01&" in prowlarr_calls[0]
+    assert seen == [([pack], "Spy x Family", None, "2")]

@@ -543,6 +543,38 @@ def test_non_ddl_volume_pack_is_detected_and_accepted(monkeypatch):
     assert calls["kwargs"] == {"kind": "volume", "span_end": None}
 
 
+def test_manga_pack_query_retains_series_identity_and_release_link(monkeypatch):
+    matcher = evaluation_module.filechecker.FileChecker
+    observed_names = []
+
+    def observe(*args, **kwargs):
+        if "watchcomic" in kwargs:
+            observed_names.append(kwargs["watchcomic"])
+        return matcher(*args, **kwargs)
+
+    monkeypatch.setattr(evaluation_module.filechecker, "FileChecker", observe)
+    lookup = MagicMock(return_value={"valid": True, "issues": [{"issueid": "issue-1"}]})
+    monkeypatch.setattr(evaluation_module._pack_membership, "issue_find_ids", lookup)
+    info = _info(
+        ComicName="Spy x Family v01",
+        manga_query_name="Spy×Family",
+        nzbprov="torznab",
+        tmpprov="nyaa [api]",
+        booktype="manga",
+        allow_packs=True,
+        RSS="yes",
+        torznab_host=("nyaa", "https://nyaa.test", "0", "key"),
+    )
+    entry = _entry(title="Spy x Family v01-15 + 098.1, 109-125 (2020-2025) (Digital)", site="torznab")
+    result = _evaluate(entry, info)
+
+    assert observed_names == ["Spy x Family"]
+    assert _reason(result) == "accepted.pack"
+    assert _handoff(result)["link"] == entry["link"]
+    assert lookup.call_args.args[2] == "1-15"
+    assert lookup.call_args.kwargs["kind"] == "volume"
+
+
 def test_non_ddl_numberless_series_pack_is_detected_and_accepted(monkeypatch):
     # "Solo Leveling (2021-2026) (Digital)" carries no issue range at all;
     # the complete-series detector claims it when packs are allowed (#744).
