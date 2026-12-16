@@ -11,6 +11,7 @@
 """Authenticated ebook discovery, requests, downloads and library management."""
 
 import re
+from contextlib import contextmanager
 from typing import Annotated
 
 import requests
@@ -56,6 +57,15 @@ def _book(book_id):
     return book
 
 
+@contextmanager
+def _edit(book_id):
+    try:
+        with service.book_operation(book_id):
+            yield
+    except service.BookBusy as e:
+        raise HTTPException(409, str(e)) from e
+
+
 def _provider(call, *args, **kwargs):
     try:
         return call(*args, **kwargs)
@@ -63,7 +73,7 @@ def _provider(call, *args, **kwargs):
         if e.response is not None and e.response.status_code == 404:
             raise HTTPException(404, "Open Library could not find this book or edition.") from e
         raise HTTPException(502, "Open Library returned an error.") from e
-    except (requests.RequestException, KeyError, TypeError) as e:
+    except (requests.RequestException, LookupError, TypeError) as e:
         raise HTTPException(502, "Open Library is unavailable or returned invalid metadata.") from e
     except acquisition.ProviderError as e:
         raise HTTPException(502, str(e)) from e
@@ -89,7 +99,9 @@ def search(
     q = q.strip()
     if not q:
         raise HTTPException(422, "Enter a title, author or ISBN.")
-    return _provider(metadata.search, q, author.strip())
+    works = _provider(metadata.search, q, author.strip())
+    existing = service.existing_requests([item["id"] for item in works])
+    return [{**work, "in_library": work["id"] in existing} for work in works]
 
 
 @router.get("/editions/{work_id}")
@@ -100,8 +112,14 @@ def list_editions(work_id: str):
 
 
 @router.get("")
-def library():
-    return [service.detail(book) for book in service.library()]
+def library(
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 40,
+    q: Annotated[str, Query(max_length=250)] = "",
+    wanted: bool = False,
+    available: bool = False,
+):
+    return service.library_page(offset, limit, query=q, wanted=wanted, available=available)
 
 
 @router.post("", status_code=201)
@@ -111,7 +129,7 @@ def request_book(payload: BookRequest):
 
 @router.patch("/{book_id}")
 def update_book(book_id: str, payload: BookFlags):
-    with service.LOCK:
+    with _edit(book_id):
         book = _book(book_id)
         changes = payload.model_dump(exclude_none=True)
         if changes.get("wanted"):
@@ -139,13 +157,13 @@ def grab(book_id: str, payload: Grab):
 @router.post("/{book_id}/check")
 def check_download(book_id: str):
     _book(book_id)
-    acquisition.reconcile(book_id)
+    _provider(acquisition.reconcile, book_id, force=True)
     return service.detail(_book(book_id))
 
 
 @router.delete("/{book_id}/download")
 def clear_download(book_id: str):
-    with service.LOCK:
+    with _edit(book_id):
         _book(book_id)
         service.clear_job(book_id, "Download tracking cleared. The client job was left in place.")
         return service.detail(_book(book_id))
@@ -159,6 +177,8 @@ def upload_epub(book_id: str, file: Annotated[UploadFile, File()]):
         raise HTTPException(413, "EPUB exceeds the size limit.")
     try:
         return service.import_stream(_book(book_id), file.file)
+    except service.BookBusy as e:
+        raise HTTPException(409, str(e)) from e
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
     except OSError as e:

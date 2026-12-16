@@ -1227,6 +1227,9 @@ ebook_jobs = Table(
     Column("protocol", String(16), nullable=False),
     Column("title", Text, nullable=False),
     Column("client_id", String(128)),
+    Column("next_check_at", String(32)),
+    Column("missing_since", String(32)),
+    Index("ebook_jobs_due", "next_check_at", "book_id"),
 )
 
 

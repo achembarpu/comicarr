@@ -5382,6 +5382,10 @@ msgstr "字面文本，任意记录行"
 msgid "Live, sanitized readiness for routes, durable workers, and repair maintenance."
 msgstr "路由、持久工作进程和修复维护的实时、已脱敏的就绪状态。"
 
+#: src/pages/EbooksPage.tsx
+msgid "Load more"
+msgstr ""
+
 #: src/components/ai/ChatThreadList.tsx
 msgid "Load older chats"
 msgstr "加载更早的聊天"
@@ -6103,6 +6107,10 @@ msgstr "需要关注"
 #: src/components/activity/timeline/TimelineView.tsx
 msgid "Needs attention (history)"
 msgstr "需要关注（历史）"
+
+#: src/pages/EbooksPage.tsx
+msgid "Needs review"
+msgstr ""
 
 #: src/components/activity/ActivityTabs.tsx
 #: src/components/dashboard/NeedsAttentionBand.tsx
@@ -7959,6 +7967,10 @@ msgstr "正在重试…"
 #: src/components/activity/timeline/attentionStage.ts
 msgid "review"
 msgstr "审核"
+
+#: src/pages/EbooksPage.tsx
+msgid "Review edition or format before downloading."
+msgstr ""
 
 #: src/components/releases/ReleaseReviewSheet.tsx
 msgid "Review grab"

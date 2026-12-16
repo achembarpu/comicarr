@@ -11,6 +11,7 @@
 """Bounded EPUB inspection without extracting any archive member."""
 
 import re
+import zlib
 from pathlib import PurePosixPath
 from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree
@@ -45,7 +46,7 @@ def _safe_name(name):
     )
 
 
-def inspect(path):
+def inspect(path, *, full=True):
     if path.stat().st_size > MAX_BYTES:
         raise ValueError("EPUB exceeds the size limit.")
     try:
@@ -91,7 +92,7 @@ def inspect(path):
                 name = str(PurePosixPath(package_path).parent / member)
                 if archive.getinfo(name).is_dir():
                     raise ValueError("EPUB reading order points to a directory.")
-            if archive.testzip() is not None:
+            if full and archive.testzip() is not None:
                 raise ValueError("EPUB archive failed its integrity check.")
             meta = package.find(OPF + "metadata")
             if meta is None:
@@ -106,12 +107,21 @@ def inspect(path):
             if not words(title):
                 raise ValueError("EPUB title is missing.")
             return title, authors, isbns
-    except (BadZipFile, ElementTree.ParseError, KeyError, UnicodeError, NotImplementedError, RuntimeError) as e:
+    except (
+        BadZipFile,
+        ElementTree.ParseError,
+        EOFError,
+        KeyError,
+        UnicodeError,
+        NotImplementedError,
+        RuntimeError,
+        zlib.error,
+    ) as e:
         raise ValueError("File is not a readable EPUB.") from e
 
 
-def verify_identity(path, book, edition):
-    title, authors, isbns = inspect(path)
+def verify_identity(path, book, edition, *, full=True):
+    title, authors, isbns = inspect(path, full=full)
     expected = edition["isbn"] if edition else None
     if expected and isbns:
         if expected in isbns:

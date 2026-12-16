@@ -32,7 +32,9 @@ it("requests an ISBN edition, turns monitoring off, and imports an EPUB", async 
   let requested = false;
   const requests: unknown[] = [];
   server.use(
-    http.get("/api/ebooks", () => HttpResponse.json(requested ? [book] : [])),
+    http.get("/api/ebooks", () =>
+      HttpResponse.json({ items: requested ? [book] : [], next_offset: null }),
+    ),
     http.get("/api/ebooks/search", ({ request }) => {
       expect(new URL(request.url).searchParams.get("q")).toBe(edition.isbn);
       return HttpResponse.json([work]);

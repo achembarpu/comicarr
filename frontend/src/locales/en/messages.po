@@ -5381,6 +5381,10 @@ msgstr "Literal text, any record line"
 msgid "Live, sanitized readiness for routes, durable workers, and repair maintenance."
 msgstr "Live, sanitized readiness for routes, durable workers, and repair maintenance."
 
+#: src/pages/EbooksPage.tsx
+msgid "Load more"
+msgstr "Load more"
+
 #: src/components/ai/ChatThreadList.tsx
 msgid "Load older chats"
 msgstr "Load older chats"
@@ -6102,6 +6106,10 @@ msgstr "Needs attention"
 #: src/components/activity/timeline/TimelineView.tsx
 msgid "Needs attention (history)"
 msgstr "Needs attention (history)"
+
+#: src/pages/EbooksPage.tsx
+msgid "Needs review"
+msgstr "Needs review"
 
 #: src/components/activity/ActivityTabs.tsx
 #: src/components/dashboard/NeedsAttentionBand.tsx
@@ -7958,6 +7966,10 @@ msgstr "Retrying…"
 #: src/components/activity/timeline/attentionStage.ts
 msgid "review"
 msgstr "review"
+
+#: src/pages/EbooksPage.tsx
+msgid "Review edition or format before downloading."
+msgstr "Review edition or format before downloading."
 
 #: src/components/releases/ReleaseReviewSheet.tsx
 msgid "Review grab"

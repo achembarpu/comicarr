@@ -10,8 +10,12 @@
 
 """Exercise book requests with synthetic content through the production router."""
 
+import errno
 import io
 import json
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from threading import Event
 from types import SimpleNamespace
 from xml.etree import ElementTree
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -19,13 +23,14 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import pytest
 import responses
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event, update
 
 from comicarr.app.core import db, runtime
 from comicarr.app.core.context import AppContext
 from comicarr.app.core.schema import upgrade_database
 from comicarr.app.core.security import COOKIE_NAME, create_session_token
-from comicarr.app.ebooks import acquisition, service
+from comicarr.app.core.tables import ebook_jobs
+from comicarr.app.ebooks import acquisition, metadata, service
 from comicarr.app.main import create_app
 from comicarr.app.series import service as series_service
 
@@ -93,7 +98,7 @@ def make_epub(*, title="The &amp; Glass Compass", isbn=ISBN, malicious_name=None
 @pytest.fixture
 def isolated(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path / 'fixture.db'}")
-    assert upgrade_database(engine) == "0026_ebooks"
+    assert upgrade_database(engine) == "0027_ebook_job_retries"
     monkeypatch.setattr(db, "get_engine", lambda: engine)
     monkeypatch.setattr(series_service, "_havetotals_cache", None)
     root = tmp_path / "ebooks"
@@ -176,7 +181,6 @@ def _open_library(mock):
         },
     )
     mock.get(base + f"/works/{BOOK}/editions.json", json={"entries": [edition]})
-    mock.get(base + "/authors/OL321A.json", json={"name": AUTHOR})
     mock.get(base + f"/books/{EDITION}.json", json=edition)
 
 
@@ -292,7 +296,7 @@ def test_torrent_preference_download_validation_and_opds(isolated, monkeypatch):
         rows[0].update(progress=1, amount_left=0, content_path=str(source))
         # Reconciliation reads only the durable job and client, as it would after a restart.
         acquisition.tick()
-        book = isolated.api.get("/api/ebooks").json()[0]
+        book = isolated.api.get("/api/ebooks").json()["items"][0]
         assert book["available"] and not book["wanted"] and book["download"] is None
         assert isolated.api.get(url + "/file").content == payload
         assert (source / "right.epub").read_bytes() == payload
@@ -361,12 +365,399 @@ def test_upload_refuses_unsafe_or_unmatched_content_and_recovers_install(isolate
         payload = make_epub()
         path = isolated.root / f"{BOOK}.epub"
         path.write_bytes(payload)  # Simulate interruption after installing bytes, before committing SQLite.
-        Staged = path.with_suffix(".epub.part")
-        Staged.write_bytes(b"interrupted")
         reply = isolated.api.post(url + "/import", files={"file": ("valid.epub", payload)})
         assert reply.status_code == 200 and reply.json()["available"], reply.text
-        assert not Staged.exists()
+        assert list(isolated.root.iterdir()) == [path]
         reply = isolated.api.post(url + "/import", files={"file": ("other.epub", make_epub(title="Other edition"))})
         assert reply.status_code == 422
         assert path.read_bytes() == payload
         _opds(isolated.reader, payload)
+
+
+def _job(protocol="torrent"):
+    with db.get_engine().begin() as conn:
+        conn.execute(
+            ebook_jobs.insert().values(
+                book_id=BOOK,
+                token="fixture-token",
+                protocol=protocol,
+                title="Synthetic release",
+                client_id="a" * 40 if protocol == "torrent" else None,
+                next_check_at=service.now(),
+            )
+        )
+
+
+def test_reconcile_validates_once_and_parks_corrupt_download(isolated, monkeypatch):
+    from comicarr.app.ebooks import epub
+
+    with responses.RequestsMock() as mock:
+        url = _request(isolated.api, mock)
+    _job()
+    valid = make_epub()
+    done = isolated.downloads / "corrupt.epub"
+    done.write_bytes(valid.replace(b"Synthetic", b"Connected"))
+    polls, integrity_checks = [], []
+    original = epub.ZipFile.testzip
+
+    def poll(job):
+        polls.append(job["token"])
+        return True, str(done)
+
+    def testzip(archive):
+        integrity_checks.append(archive.filename)
+        return original(archive)
+
+    monkeypatch.setattr(acquisition, "_completed", poll)
+    monkeypatch.setattr(epub.ZipFile, "testzip", testzip)
+    acquisition.tick()
+    assert service.job(BOOK)["next_check_at"] is None
+    assert len(polls) == len(integrity_checks) == 1
+    assert not list(isolated.root.iterdir())
+    acquisition.tick()
+    assert len(polls) == len(integrity_checks) == 1
+
+    done.write_bytes(valid)
+    repaired = isolated.api.post(url + "/check")
+    assert repaired.status_code == 200 and repaired.json()["available"], repaired.text
+    assert len(polls) == len(integrity_checks) == 2
+
+
+def test_missing_job_parks_and_can_be_cleared(isolated, monkeypatch):
+    with responses.RequestsMock() as mock:
+        url = _request(isolated.api, mock)
+    _job()
+    calls = []
+
+    def missing(job):
+        calls.append(job["token"])
+        return False, None
+
+    monkeypatch.setattr(acquisition, "_completed", missing)
+    acquisition.reconcile(BOOK)
+    assert service.job(BOOK)["missing_since"]
+    assert service.get_book(BOOK)["message"].startswith("Waiting")
+    acquisition.tick()
+    assert len(calls) == 1
+    earlier = (datetime.now(timezone.utc) - timedelta(minutes=16)).isoformat(timespec="seconds")
+    with db.get_engine().begin() as conn:
+        conn.execute(update(ebook_jobs).values(missing_since=earlier, next_check_at=earlier))
+    acquisition.tick()
+    assert len(calls) == 2
+    assert service.job(BOOK)["next_check_at"] is None
+    row = isolated.api.get("/api/ebooks").json()["items"][0]
+    assert row["download"]["needs_review"]
+    acquisition.tick()
+    assert len(calls) == 2
+    assert isolated.api.delete(url + "/download").json()["download"] is None
+
+
+def test_book_claim_does_not_block_unrelated_books_or_allow_root_changes(isolated, monkeypatch):
+    waiting, release = Event(), Event()
+
+    def lookup(book_id, _edition):
+        if book_id == BOOK:
+            waiting.set()
+            assert release.wait(5)
+        return book_id, [AUTHOR], None
+
+    monkeypatch.setattr(metadata, "lookup", lookup)
+    replacement = isolated.root.parent / "replacement"
+    replacement.mkdir()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        blocked = pool.submit(isolated.api.post, "/api/ebooks", json={"id": BOOK})
+        try:
+            assert waiting.wait(5)
+            response = pool.submit(isolated.api.post, "/api/ebooks", json={"id": "OL9W"}).result(timeout=3)
+            assert response.status_code == 201
+            assert isolated.api.post("/api/ebooks", json={"id": BOOK}).status_code == 409
+            conflict = isolated.api.put("/api/ebooks/settings", json={**service.settings(), "root": str(replacement)})
+            assert conflict.status_code == 409
+        finally:
+            release.set()
+        assert blocked.result(timeout=3).status_code == 201
+
+
+def test_publication_falls_back_to_native_no_clobber(isolated, monkeypatch):
+    from comicarr.app.ebooks import publication
+
+    def no_hardlinks(*_args, **_kwargs):
+        raise OSError(errno.EOPNOTSUPP, "fixture filesystem does not support hard links")
+
+    monkeypatch.setattr(publication.os, "link", no_hardlinks)
+    with responses.RequestsMock() as mock:
+        url = _request(isolated.api, mock)
+    original = make_epub()
+    reply = isolated.api.post(url + "/import", files={"file": ("sample.epub", original)})
+    assert reply.status_code == 200 and reply.json()["available"], reply.text
+    with pytest.raises(FileExistsError):
+        staging = isolated.root / "different.part"
+        staging.write_bytes(b"competing payload")
+        publication.publish(staging, isolated.root / f"{BOOK}.epub")
+    assert (isolated.root / f"{BOOK}.epub").read_bytes() == original
+
+    def attempt(path):
+        try:
+            publication.publish(path, destination)
+            return True
+        except FileExistsError:
+            return False
+
+    candidates = [isolated.root / "one.part", isolated.root / "two.part"]
+    for path in candidates:
+        path.write_text(path.name)
+    destination = isolated.root / "competing.epub"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        winners = list(pool.map(attempt, candidates))
+    assert winners.count(True) == 1
+    assert destination.read_text() == candidates[winners.index(True)].name
+
+
+def test_cloud_results_deduplicate_and_mark_uncertain_titles_for_review(isolated, monkeypatch):
+    with responses.RequestsMock() as mock:
+        url = _request(isolated.api, mock)
+        base = {
+            "protocol": "torrent",
+            "publishDate": "2026-01-01T00:00:00Z",
+            "downloadUrl": PROWLARR + "/42/download",
+            "seeders": 2,
+            "size": 1024,
+        }
+
+        def release(indexer, guid, title, **fields):
+            return {**base, "indexer": indexer, "guid": guid, "title": title, **fields}
+
+        mock.get(
+            PROWLARR + "/api/v1/search",
+            json=[
+                release("Tracker 1", "x", "The Glass Compass Ada Example EPUB", infoHash="a" * 40),
+                release(
+                    "Tracker 2",
+                    "y",
+                    "The Glass Compass Ada Example EPUB",
+                    seeders=5,
+                    magnetUrl="magnet:?xt=urn:btih:" + "A" * 40,
+                ),
+                release("Tracker 3", "z", "The Glass Compass Ada Example EPUB", seeders=9, infoHash="malformed"),
+                release("Tracker 4", "w", "The Glass Compass Ada Example EPUB", seeders=7),
+                release("Tracker 5", "sequel", "The Glass Compass Returns Ada Example EPUB"),
+                release("Tracker 5", "edition", "The Glass Compass Ada Example EPUB 9780143127741"),
+                release("Tracker 5", "format", "The Glass Compass Ada Example"),
+            ],
+        )
+        result = isolated.api.get(url + "/releases").json()
+        assert [item["indexer"] for item in result if item["eligible"]] == ["Tracker 3", "Tracker 4", "Tracker 2"]
+        assert len(result) == 6 and sum(not row["eligible"] for row in result) == 3
+        monkeypatch.setattr(acquisition, "MAX_SEARCH_RESPONSE", 32)
+        reply = isolated.api.get(url + "/releases")
+        assert reply.status_code == 502 and "size limit" in reply.text
+
+
+def test_paged_library_and_catalog_bound_reads(isolated, monkeypatch):
+    monkeypatch.setattr(metadata, "lookup", lambda book_id, _: ("The & Glass Compass", [AUTHOR], None))
+    for book_id in ("OL1W", "OL2W", "OL3W"):
+        assert isolated.api.post("/api/ebooks", json={"id": book_id}).status_code == 201
+        assert (
+            isolated.api.post(
+                f"/api/ebooks/{book_id}/import",
+                files={
+                    "file": ("book.epub", make_epub()),
+                },
+            ).status_code
+            == 200
+        )
+    queries = []
+    engine = db.get_engine()
+
+    def count(_, __, statement, *args):
+        queries.append(statement)
+
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        page = isolated.api.get("/api/ebooks", params={"limit": 2, "q": AUTHOR}).json()
+        assert [row["id"] for row in page["items"]] == ["OL1W", "OL2W"]
+        assert page["next_offset"] == 2 and len(queries) == 2
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+    first = isolated.reader.get("/opds/ebooks", auth=CREDENTIALS)
+    next_href = ElementTree.fromstring(first.content).find(f"{ATOM}link[@rel='next']").get("href")
+    second = isolated.reader.get(next_href, auth=CREDENTIALS)
+    assert ElementTree.fromstring(second.content).findtext(f"{ATOM}entry/{ATOM}id").endswith("OL2W")
+    assert len(ElementTree.fromstring(second.content).findall(ATOM + "entry")) == 1
+
+
+def test_recovers_sab_queue_id_and_parks_failed_job(isolated):
+    with responses.RequestsMock() as mock:
+        url = _request(isolated.api, mock)
+        _job("usenet")
+        name = "comicarr-ebook-fixture-token"
+        by_mode = responses.matchers.query_param_matcher
+        mock.get(
+            SAB + "/api", json={"history": {"slots": []}}, match=[by_mode({"mode": "history"}, strict_match=False)]
+        )
+        mock.get(
+            SAB + "/api",
+            json={
+                "queue": {
+                    "slots": [
+                        {"cat": "comicarr-ebooks", "filename": name, "nzo_id": "recognized"},
+                    ]
+                }
+            },
+            match=[by_mode({"mode": "queue", "search": name}, strict_match=False)],
+        )
+        reply = isolated.api.post(url + "/check")
+        assert reply.status_code == 200 and not reply.json()["download"]["needs_review"], reply.text
+        assert service.job(BOOK)["client_id"] == "recognized"
+        mock.replace(
+            "GET",
+            SAB + "/api",
+            json={
+                "history": {
+                    "slots": [
+                        {"category": "comicarr-ebooks", "nzo_id": "recognized", "status": "Failed"},
+                    ]
+                }
+            },
+            match=[by_mode({"mode": "history"}, strict_match=False)],
+        )
+        assert isolated.api.post(url + "/check").json()["download"]["needs_review"]
+        assert service.job(BOOK)["next_check_at"] is None
+
+
+def test_malformed_open_library_work_returns_controlled_error(isolated):
+    with responses.RequestsMock() as mock:
+        mock.get("https://openlibrary.org/isbn/" + ISBN + ".json", json={"works": []})
+        reply = isolated.api.get("/api/ebooks/search", params={"q": ISBN})
+        assert reply.status_code == 502 and "metadata" in reply.text
+        mock.get("https://openlibrary.org/works/" + BOOK + ".json", json={"title": None})
+        reply = isolated.api.post("/api/ebooks", json={"id": BOOK})
+        assert reply.status_code == 502 and not service.get_book(BOOK)
+
+
+def test_upgrade_enables_recovery_for_an_existing_ebook_job(tmp_path):
+    from sqlalchemy import text
+
+    from alembic import command
+    from comicarr.app.core.schema import alembic_config
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'old-ebooks.db'}")
+    try:
+        assert upgrade_database(engine) == "0027_ebook_job_retries"
+        command.downgrade(alembic_config(engine), "0026_ebooks")
+        with engine.begin() as conn:
+            conn.execute(
+                text("""
+                INSERT INTO ebook_jobs (book_id, token, protocol, title, client_id)
+                VALUES ('OL123W', 'previous-tag', 'torrent', 'Synthetic release', 'fixture-id')
+            """)
+            )
+        assert upgrade_database(engine) == "0027_ebook_job_retries"
+        with engine.connect() as conn:
+            row = conn.execute(ebook_jobs.select()).mappings().one()
+            assert row["client_id"] == "fixture-id" and row["token"] == "previous-tag"
+            assert row["next_check_at"] < service.now() and row["missing_since"] is None
+    finally:
+        engine.dispose()
+
+
+def test_opds_stale_window_emits_selectable_navigation(isolated, monkeypatch):
+    from comicarr.app.core.tables import ebooks
+
+    with db.get_engine().begin() as conn:
+        conn.execute(
+            ebooks.insert(),
+            [
+                {
+                    "id": f"OL{i}W",
+                    "title": f"Stale {i:02}",
+                    "authors": "[]",
+                    "monitored": 1,
+                    "wanted": 0,
+                    "imported_at": service.now(),
+                }
+                for i in range(50)
+            ],
+        )
+    monkeypatch.setattr(metadata, "lookup", lambda *_: ("Valid book", [AUTHOR], None))
+    valid_book = "OL100W"
+    assert isolated.api.post("/api/ebooks", json={"id": valid_book}).status_code == 201
+    # Keep a title which sorts after the stale rows, with matching EPUB metadata.
+    valid_payload = make_epub(title="Valid book")
+    assert (
+        isolated.api.post(
+            f"/api/ebooks/{valid_book}/import",
+            files={
+                "file": ("sample.epub", valid_payload),
+            },
+        ).status_code
+        == 200
+    )
+    isolated.config.OPDS_PAGESIZE = 100
+    first = isolated.reader.get("/opds/ebooks", auth=CREDENTIALS)
+    feed = ElementTree.fromstring(first.content)
+    next_href = feed.find(f"{ATOM}link[@rel='next']").get("href")
+    entry = feed.find(ATOM + "entry")
+    assert entry.findtext(ATOM + "title") == "More ebooks"
+    assert entry.find(ATOM + "link").get("href") == next_href
+    assert "application/atom+xml" in entry.find(ATOM + "link").get("type")
+    second = isolated.reader.get(next_href, auth=CREDENTIALS)
+    link = ElementTree.fromstring(second.content).find(f"{ATOM}entry/{ATOM}link")
+    assert link.get("type") == "application/epub+zip"
+    assert isolated.reader.get(link.get("href"), auth=CREDENTIALS).content == valid_payload
+    first = isolated.api.get("/api/ebooks", params={"limit": 50, "available": True}).json()
+    assert first["items"] == [] and first["next_offset"] == 50
+    second = isolated.api.get(
+        "/api/ebooks", params={"offset": first["next_offset"], "limit": 50, "available": True}
+    ).json()
+    assert second["items"][0]["id"] == valid_book
+
+
+def test_supplementary_isbn_search_failure_keeps_title_results(isolated):
+    with responses.RequestsMock() as mock:
+        url = _request(isolated.api, mock)
+        endpoint = PROWLARR + "/api/v1/search"
+        match = responses.matchers.query_param_matcher
+        mock.get(
+            endpoint,
+            json=[
+                {
+                    "protocol": "torrent",
+                    "downloadUrl": "magnet:?xt=urn:btih:" + "a" * 40,
+                    "guid": "fixture",
+                    "title": "The Glass Compass Ada Example EPUB",
+                    "publishDate": "2026-01-01T00:00:00Z",
+                    "size": 1024,
+                    "seeders": 5,
+                },
+            ],
+            match=[match({"query": TITLE + " " + AUTHOR}, strict_match=False)],
+        )
+        mock.get(endpoint, status=503, match=[match({"query": ISBN}, strict_match=False)])
+        reply = isolated.api.get(url + "/releases")
+        assert reply.status_code == 200 and len(reply.json()) == 1, reply.text
+
+
+def test_editions_preserve_valid_rows_with_optional_malformed_fields(isolated):
+    with responses.RequestsMock() as mock:
+        mock.get(
+            f"https://openlibrary.org/works/{BOOK}/editions.json",
+            json={
+                "entries": [
+                    None,
+                    {"key": "/books/BAD", "title": "Bad identifier"},
+                    {
+                        "key": f"/books/{EDITION}",
+                        "title": "Valid edition",
+                        "isbn_13": None,
+                        "isbn_10": ["0306406152", None],
+                        "publishers": [1, "Example Press"],
+                        "publish_date": [],
+                    },
+                ]
+            },
+        )
+        reply = isolated.api.get(f"/api/ebooks/editions/{BOOK}")
+        assert reply.status_code == 200 and reply.json() == [
+            {"id": EDITION, "title": "Valid edition", "isbn": ISBN, "publisher": "Example Press", "published": None},
+        ]

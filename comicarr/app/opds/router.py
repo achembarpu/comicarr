@@ -1381,37 +1381,53 @@ def _resolve_issue_file(issue_id):
 
 
 @router.get("/ebooks", dependencies=[Depends(require_opds_auth)])
-def opds_ebooks(index: int = Query(0, ge=0)):
+def opds_ebooks(index: int = Query(0, ge=0, le=2_147_483_647)):
     if not runtime.current().config.OPDS_ENABLE:
         return _not_enabled()
-    page_size = max(1, _page_size())
-    books = [book for book in ebook_service.library() if ebook_service.library_file(book)]
+    page_size = min(50, max(1, _page_size()))
+    books, has_next = ebook_service.catalog_page(index, page_size)
     links = [
         _start_link(_opds_root()),
         _self_link(_opds_url("ebooks", index=index or None)),
-        *_page_links(["ebooks"], index, page_size, len(books)),
     ]
+    if has_next:
+        links.append(_next_link(_opds_url("ebooks", index=index + page_size)))
+    if index >= page_size:
+        links.append(_prev_link(_opds_url("ebooks", index=(index - page_size) or None)))
     media = OPDS_MEDIA + "; kind=acquisition"
     for link in links[1:]:
         link["type"] = media
+    entries = [
+        {
+            "title": book["title"],
+            "id": "urn:comicarr:ebook:" + book["id"],
+            "updated": book["imported_at"],
+            "author": ", ".join(book["authors"]),
+            "href": _opds_url("ebooks", book["id"] + ".epub"),
+            "rel": "file",
+            "kind": "acquisition",
+        }
+        for book in books
+    ]
+    if not entries and (has_next or index >= page_size):
+        # XPoint needs a selectable entry even when a window contains only missing files.
+        target = index + page_size if has_next else (index - page_size) or None
+        entries.append(
+            {
+                "title": "More ebooks" if has_next else "Previous ebooks",
+                "id": f"urn:comicarr:ebooks:page:{target or 0}",
+                "updated": ebook_service.now(),
+                "href": _opds_url("ebooks", index=target),
+                "kind": "acquisition",
+            }
+        )
     feed = {
         "title": "Ebooks",
         "id": "urn:comicarr:ebooks",
         "updated": ebook_service.now(),
         "author": "Comicarr",
         "links": links,
-        "entries": [
-            {
-                "title": book["title"],
-                "id": "urn:comicarr:ebook:" + book["id"],
-                "updated": book["imported_at"],
-                "author": ", ".join(book["authors"]),
-                "href": _opds_url("ebooks", book["id"] + ".epub"),
-                "rel": "file",
-                "kind": "acquisition",
-            }
-            for book in books[index : index + page_size]
-        ],
+        "entries": entries,
     }
     return Response(content=_feed_xml(feed), media_type=media)
 

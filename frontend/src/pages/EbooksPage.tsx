@@ -1,6 +1,11 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { BookOpen, Download, Search } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import PageHeader from "@/components/layout/PageHeader";
@@ -8,6 +13,7 @@ import LibraryTabs from "@/components/series/LibraryTabs";
 import { Button, buttonVariants } from "@/components/ui/button";
 import ErrorDisplay from "@/components/ui/ErrorDisplay";
 import { Input } from "@/components/ui/input";
+import { useDebounce } from "@/hooks/use-debounce";
 import { apiRequest } from "@/lib/api";
 
 const API = "/api/ebooks";
@@ -28,6 +34,7 @@ interface Work {
   edition: Edition | null;
   cover?: string;
   year?: number;
+  in_library?: boolean;
 }
 
 interface Book extends Work {
@@ -35,7 +42,7 @@ interface Book extends Work {
   wanted: boolean;
   available: boolean;
   message: string | null;
-  download: { title: string; protocol: string } | null;
+  download: { title: string; protocol: string; needs_review: boolean } | null;
 }
 
 interface Release {
@@ -44,6 +51,7 @@ interface Release {
   protocol: string;
   indexer: string;
   seeders: number;
+  eligible: boolean;
   size: number;
 }
 
@@ -58,22 +66,35 @@ interface Settings {
 
 export default function EbooksPage() {
   const [view, setView] = useState<"books" | "discover" | "settings">("books");
-  const books = useQuery({
-    queryKey: BOOKS,
-    queryFn: () => apiRequest<Book[]>("GET", API),
-    refetchInterval: (query) =>
-      query.state.data?.some((book) => book.download) ? 15000 : false,
-  });
   const [filter, setFilter] = useState<"all" | "wanted" | "available">("all");
   const [query, setQuery] = useState("");
-  const displayed = books.data?.filter(
-    (book) =>
-      (filter === "all" || book[filter]) &&
-      [book.title, ...book.authors, book.edition?.isbn]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.toLowerCase().trim()),
-  );
+  const filterQuery = useDebounce(query.trim(), 250);
+  const books = useInfiniteQuery({
+    queryKey: [...BOOKS, filter, filterQuery],
+    initialPageParam: 0,
+    enabled: view === "books",
+    queryFn: ({ pageParam, signal }) => {
+      const params = new URLSearchParams({
+        offset: String(pageParam),
+        q: filterQuery,
+      });
+      if (filter !== "all") params.set(filter, "true");
+      return apiRequest<{ items: Book[]; next_offset: number | null }>(
+        "GET",
+        API + "?" + params,
+        undefined,
+        signal,
+      );
+    },
+    getNextPageParam: (last) => last.next_offset,
+    refetchInterval: (query) =>
+      query.state.data?.pages.some((page) =>
+        page.items.some((book) => book.download && !book.download.needs_review),
+      )
+        ? 15000
+        : false,
+  });
+  const displayed = books.data?.pages.flatMap((page) => page.items);
 
   return (
     <div className="page-transition flex h-full min-h-0 flex-col">
@@ -110,7 +131,7 @@ export default function EbooksPage() {
               <Trans>Ebook settings</Trans>
             </Button>
           </div>
-          {view === "discover" && <Discover books={books.data ?? []} />}
+          {view === "discover" && <Discover />}
           {view === "settings" && <EbookSettings />}
           {view === "books" && (
             <>
@@ -118,6 +139,7 @@ export default function EbooksPage() {
                 <Input
                   type="search"
                   value={query}
+                  maxLength={250}
                   onChange={(event) => setQuery(event.target.value)}
                   aria-label={t`Filter my ebooks`}
                   placeholder={t`Title, author or ISBN`}
@@ -149,7 +171,7 @@ export default function EbooksPage() {
               )}
               {displayed?.length === 0 && (
                 <p className="text-sm text-muted-foreground">
-                  {books.data?.length
+                  {filter !== "all" || filterQuery
                     ? t`No ebooks match these filters.`
                     : t`Find an ebook to add it to your library.`}
                 </p>
@@ -159,6 +181,15 @@ export default function EbooksPage() {
                   <LibraryBook key={book.id} book={book} />
                 ))}
               </ul>
+              {books.hasNextPage && (
+                <Button
+                  variant="outline"
+                  disabled={books.isFetchingNextPage}
+                  onClick={() => void books.fetchNextPage()}
+                >
+                  <Trans>Load more</Trans>
+                </Button>
+              )}
             </>
           )}
         </div>
@@ -167,7 +198,7 @@ export default function EbooksPage() {
   );
 }
 
-function Discover({ books }: { books: Book[] }) {
+function Discover() {
   const [query, setQuery] = useState("");
   const [author, setAuthor] = useState("");
   const [submitted, setSubmitted] = useState("");
@@ -238,7 +269,7 @@ function Discover({ books }: { books: Book[] }) {
           <DiscoveryBook
             key={work.id + (work.edition?.id ?? "")}
             work={work}
-            added={books.some((book) => book.id === work.id)}
+            added={Boolean(work.in_library)}
           />
         ))}
       </ul>
@@ -262,7 +293,14 @@ function DiscoveryBook({ work, added }: { work: Work; added: boolean }) {
         id: work.id,
         edition_id: edition || null,
       }),
-    onSuccess: () => cache.invalidateQueries({ queryKey: BOOKS }),
+    onSuccess: async () => {
+      cache.setQueriesData<Work[]>({ queryKey: ["ebook-discovery"] }, (works) =>
+        works?.map((result) =>
+          result.id === work.id ? { ...result, in_library: true } : result,
+        ),
+      );
+      await cache.invalidateQueries({ queryKey: BOOKS });
+    },
   });
   const options = [
     ...(work.edition ? [work.edition] : []),
@@ -364,7 +402,9 @@ function LibraryBook({ book }: { book: Book }) {
   const status = book.available
     ? t`Available`
     : book.download
-      ? t`Downloading`
+      ? book.download.needs_review
+        ? t`Needs review`
+        : t`Downloading`
       : book.wanted
         ? t`Wanted`
         : t`Unrequested`;
@@ -572,6 +612,13 @@ function LibraryBook({ book }: { book: Book }) {
                 >
                   <div className="min-w-0 break-words text-sm">
                     <p>{release.title}</p>
+                    {!release.eligible && (
+                      <p className="text-muted-foreground">
+                        <Trans>
+                          Review edition or format before downloading.
+                        </Trans>
+                      </p>
+                    )}
                     <p className="text-muted-foreground">
                       {release.indexer} ·{" "}
                       {release.protocol === "torrent" ? t`Torrent` : t`Usenet`}

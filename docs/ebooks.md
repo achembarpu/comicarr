@@ -11,10 +11,12 @@ setting is enabled. Changing either flag leaves an existing download tracked.
 
 1. Create dedicated ebook library and completed-download directories. Both
    must be visible to Comicarr as absolute paths. Give Comicarr write access to
-   the library and read access to completed downloads. The library must have a
-   filesystem that supports hard links within it. Keep the two directories
-   separate from one another and keep the ebook library separate from existing
-   comic and manga roots.
+   the library and read access to completed downloads. Keep both directories
+   separate from one another and from existing comic and manga roots. Comicarr
+   publishes within the library using a hard link or the filesystem's atomic
+   no-replace rename. An isolated ARM64 container on the Mac mini's exFAT
+   mount returned `ENOTSUP` for hard links and supported exclusive rename for
+   both vacant and occupied destinations.
 2. Save the existing Prowlarr URL and API key in Comicarr and enable Prowlarr.
    Enable book indexers in Prowlarr. The ebook search uses the aggregate
    Newznab/Torznab-backed Prowlarr API and its own categories, defaulting to
@@ -33,16 +35,18 @@ setting is enabled. Changing either flag leaves an existing download tracked.
    for a test request before enabling automatic search. **Find and download**
    submits the first eligible match in protocol preference order. With torrents
    preferred and Usenet enabled, the search tries Usenet when it cannot submit
-   a viable seeded torrent. An unconfirmed submission stays tracked so a
-   response timeout cannot start a second job. A client-reported failure or
-   an invalid download needs review before another grab.
+   a viable seeded torrent. Known torrent hashes are deduplicated across
+   indexers. A release with an ambiguous title, format or edition is available
+   for manual review. An unconfirmed submission stays tracked so a response
+   timeout cannot start a second job. A client-reported failure or an invalid
+   download needs review before another grab.
 5. For a local file, open **Manage → Import an EPUB** on its request. For a
    client download, use **Check download** or let the scheduled sweep check it
-   every three minutes. Automatic searches check up to three requests per sweep
-   and check each request again after 12 hours. Toggling **Wanted** back on
+   every three minutes. The sweep checks up to four due downloads and up to
+   three wanted requests. Each wanted request is searched again after 12 hours. Toggling **Wanted** back on
    resets the search delay.
 
-The release screen offers EPUB-labelled releases that match title and author
+Automatic grabs require an EPUB label and a confident title and author match
 or the selected ISBN. Imports validate the ZIP, EPUB package, reading order,
 checksums and book identity. A conflicting embedded ISBN fails when an edition
 is selected. If the file supplies no ISBN, Comicarr checks title and author.
@@ -56,7 +60,11 @@ interface or OPDS to download a title-named copy.
 ## Recover an import
 
 - If the completed path is inaccessible, fix the shared mount and use
-  **Check download**. The client must report a path inside the completed root.
+  **Check download**. Transient mount or client errors are retried after
+  30 minutes. The client must report a path inside the completed root.
+- A failed download, corrupt EPUB or job missing from the client for 15 minutes
+  goes to **Needs review**. Use **Check download** to retry after fixing the
+  cause, or clear tracking after inspecting the client.
 - If the job contains several matching EPUBs, choose one in the UI with
   **Import an EPUB**. A successful manual import clears local job tracking.
 - If the client acknowledged a job after Comicarr lost its response,
@@ -64,7 +72,8 @@ interface or OPDS to download a title-named copy.
   same SABnzbd identifier or exact job name in category history.
 - If Comicarr stopped after installing a verified file, retry the same import.
   Byte-identical files can be adopted on retry. A different existing file is
-  kept and the book reports the conflict.
+  kept and the book reports the conflict. If an abrupt process exit left a
+  hidden `.OL…-….part` file, remove it when Comicarr's ebook imports are idle.
 - **Clear tracking** is for a failed or abandoned job after you inspect it in
   the client. Check the original job before starting another download.
 - After restoring a missing library file, reimport the same EPUB to verify it.
@@ -107,3 +116,5 @@ validation, download recovery, OPDS authentication, and delivery through the
 registered application routes.
 
 [Open Library Search API](https://openlibrary.org/dev/docs/api/search)
+
+[SABnzbd API reference](https://sabnzbd.org/wiki/advanced/api)

@@ -10,6 +10,7 @@
 
 """Open Library work discovery and edition metadata."""
 
+import json
 import re
 import unicodedata
 
@@ -40,22 +41,51 @@ def isbn13(value):
 
 
 def _get(path, params=None):
-    response = requests.get(
+    with requests.get(
         BASE + path,
         params=params,
         headers={"User-Agent": "Comicarr (https://github.com/comicarr/comicarr)"},
-        timeout=12,
-    )
-    response.raise_for_status()
-    return response.json()
+        timeout=(4, 8),
+        stream=True,
+    ) as response:
+        response.raise_for_status()
+        data = bytearray()
+        for chunk in response.iter_content(64 * 1024):
+            data.extend(chunk)
+            if len(data) > 1024 * 1024:
+                raise requests.RequestException("Open Library response exceeds the size limit.")
+    try:
+        result = json.loads(data)
+    except (ValueError, UnicodeError) as e:
+        raise requests.RequestException("Open Library returned malformed metadata.") from e
+    if not isinstance(result, dict):
+        raise requests.RequestException("Open Library returned unexpected metadata.")
+    return result
+
+
+def _author_names(doc):
+    return _strings(doc.get("author_name"), 8)
+
+
+def _work_docs(params):
+    docs = _get("/search.json", params).get("docs", [])
+    if not isinstance(docs, list):
+        raise requests.RequestException("Open Library returned unexpected search results.")
+    return [doc for doc in docs[:50] if isinstance(doc, dict)]
 
 
 def search(query, author=""):
     isbn = isbn13(query)
     params = {"limit": 25, "fields": "key,title,author_name,first_publish_year,cover_i,edition_key"}
     if isbn:
-        edition = _get(f"/isbn/{isbn}.json")
-        params["q"] = "key:" + edition["works"][0]["key"]
+        raw_edition = _get(f"/isbn/{isbn}.json")
+        edition = edition_record(raw_edition)
+        if edition is None:
+            raise requests.RequestException("Open Library returned an invalid ISBN edition.")
+        work_key = raw_edition["works"][0]["key"]
+        if not isinstance(work_key, str) or not re.fullmatch(r"/works/OL[0-9]+W", work_key):
+            raise requests.RequestException("Open Library returned an invalid ISBN work identifier.")
+        params["q"] = "key:" + work_key
     else:
         params["title" if author else "q"] = query
         if author:
@@ -65,49 +95,67 @@ def search(query, author=""):
         {
             "id": doc["key"].rsplit("/", 1)[-1],
             "title": doc["title"],
-            "authors": doc.get("author_name", []),
+            "authors": _author_names(doc),
             "year": doc.get("first_publish_year"),
             "cover": f"https://covers.openlibrary.org/b/id/{doc['cover_i']}-M.jpg" if doc.get("cover_i") else None,
-            "edition": edition_record(edition) if edition else None,
+            "edition": edition,
         }
-        for doc in _get("/search.json", params).get("docs", [])
-        if WORK_ID.fullmatch(doc.get("key", "").rsplit("/", 1)[-1]) and doc.get("title")
+        for doc in _work_docs(params)
+        if isinstance(doc.get("key"), str)
+        and WORK_ID.fullmatch(doc["key"].rsplit("/", 1)[-1])
+        and isinstance(doc.get("title"), str)
+        and doc["title"].strip()
     ]
 
 
+def _strings(value, limit):
+    if not isinstance(value, list):
+        return []
+    return [item.strip()[:250] for item in value[:limit] if isinstance(item, str) and item.strip()]
+
+
 def edition_record(value):
-    isbns = value.get("isbn_13", []) + value.get("isbn_10", [])
+    if not isinstance(value, dict):
+        return None
+    key, title = value.get("key"), value.get("title")
+    if not isinstance(key, str) or not isinstance(title, str) or not title.strip():
+        return None
+    edition_id = key.rsplit("/", 1)[-1]
+    if not EDITION_ID.fullmatch(edition_id) or len(edition_id) > 32:
+        return None
+    numbers = _strings(value.get("isbn_13"), 25) + _strings(value.get("isbn_10"), 25)
+    published = value.get("publish_date")
     return {
-        "id": value["key"].rsplit("/", 1)[-1],
-        "title": value["title"],
-        "isbn": next((isbn for code in isbns if (isbn := isbn13(code))), None),
-        "publisher": ", ".join(value.get("publishers", [])) or None,
-        "published": value.get("publish_date"),
+        "id": edition_id,
+        "title": title.strip()[:500],
+        "isbn": next((isbn for code in numbers if (isbn := isbn13(code))), None),
+        "publisher": ", ".join(_strings(value.get("publishers"), 8)) or None,
+        "published": published.strip()[:100] if isinstance(published, str) and published.strip() else None,
     }
 
 
 def editions(work_id):
-    values = _get(f"/works/{work_id}/editions.json", {"limit": 50}).get("entries", [])
-    return [edition_record(value) for value in values if value.get("key") and value.get("title")]
+    values = _get(f"/works/{work_id}/editions.json", {"limit": 50}).get("entries")
+    if not isinstance(values, list):
+        return []
+    return [edition for value in values[:50] if (edition := edition_record(value))]
 
 
 def lookup(work_id, edition_id=None):
     work = _get(f"/works/{work_id}.json")
-    authors = []
-    for value in work.get("authors", [])[:8]:
-        key = value.get("author", {}).get("key", "")
-        if re.fullmatch(r"/authors/OL[0-9]+A", key):
-            author = _get(key + ".json").get("name")
-            if author:
-                authors.append(author)
+    if not isinstance(work.get("title"), str) or not work["title"].strip():
+        raise requests.RequestException("Open Library returned an invalid work title.")
+    docs = _work_docs({"q": f"key:/works/{work_id}", "fields": "key,author_name", "limit": 1})
+    authors = next((_author_names(doc) for doc in docs if doc.get("key") in (work_id, f"/works/{work_id}")), [])
     preferred = None
     if edition_id:
         value = _get(f"/books/{edition_id}.json")
-        if {"key": f"/works/{work_id}"} not in value.get("works", []):
+        links = value.get("works")
+        if not isinstance(links, list) or not any(
+            isinstance(link, dict) and link.get("key") == f"/works/{work_id}" for link in links
+        ):
             raise ValueError("The edition does not belong to this work.")
         preferred = edition_record(value)
-    return work["title"], authors, preferred
-
-
-def contains(haystack, needle):
-    return bool(needle and f" {' '.join(needle)} " in f" {' '.join(haystack)} ")
+        if preferred is None or preferred["id"] != edition_id:
+            raise requests.RequestException("Open Library returned invalid edition metadata.")
+    return work["title"].strip()[:500], authors, preferred

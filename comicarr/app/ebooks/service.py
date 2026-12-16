@@ -12,18 +12,46 @@
 
 import json
 import os
+import stat
+import tempfile
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from threading import RLock
+from threading import Lock
 
 from sqlalchemy import delete, select, update
 
 from comicarr.app.common.library_roots import configured_library_roots
 from comicarr.app.core import db, runtime
 from comicarr.app.core.tables import ebook_editions, ebook_jobs, ebook_settings, ebooks
-from comicarr.app.ebooks import epub, metadata
+from comicarr.app.ebooks import epub, metadata, publication
 
-LOCK = RLock()
+_GUARD = Lock()
+_ACTIVE_BOOKS = set()
+
+
+class BookBusy(ValueError):
+    pass
+
+
+@contextmanager
+def book_operation(book_id):
+    """Claim one book without holding a mutex during I/O."""
+    with _GUARD:
+        if book_id in _ACTIVE_BOOKS:
+            raise BookBusy("This ebook is already being updated. Try again shortly.")
+        _ACTIVE_BOOKS.add(book_id)
+    try:
+        yield
+    finally:
+        with _GUARD:
+            _ACTIVE_BOOKS.remove(book_id)
+
+
+class ImportUnavailable(OSError):
+    pass
+
+
 DEFAULTS = {
     "root": "",
     "download_root": "",
@@ -50,23 +78,24 @@ def _overlap(first, second):
 
 
 def configure(values):
-    with LOCK:
+    for key in ("root", "download_root"):
+        if values[key]:
+            path = Path(values[key])
+            if not path.is_absolute() or not path.is_dir() or path.resolve() == Path(path.anchor):
+                raise ValueError("Choose an existing, absolute directory other than the filesystem root.")
+            values[key] = str(path.resolve())
+    root, downloads = values["root"], values["download_root"]
+    other_roots = [Path(other).resolve() for other in configured_library_roots(runtime.current().config)]
+    if any(_overlap(Path(directory), other) for directory in (root, downloads) if directory for other in other_roots):
+        raise ValueError("Choose ebook directories separate from the comic and manga libraries.")
+    if root and downloads and _overlap(Path(root), Path(downloads)):
+        raise ValueError("Choose separate library and completed-download directories.")
+    if values["automatic"] and not (root and downloads):
+        raise ValueError("Automatic acquisition requires both directories.")
+    with _GUARD:
         previous = settings()
-        for key in ("root", "download_root"):
-            if values[key]:
-                path = Path(values[key])
-                if not path.is_absolute() or not path.is_dir() or path.resolve() == Path(path.anchor):
-                    raise ValueError("Choose an existing, absolute directory other than the filesystem root.")
-                values[key] = str(path.resolve())
-        root, downloads = values["root"], values["download_root"]
-        if root and any(
-            _overlap(Path(root), Path(other).resolve()) for other in configured_library_roots(runtime.current().config)
-        ):
-            raise ValueError("Choose an ebook directory separate from the comic and manga libraries.")
-        if root and downloads and _overlap(Path(root), Path(downloads)):
-            raise ValueError("Choose separate library and completed-download directories.")
-        if values["automatic"] and not (root and downloads):
-            raise ValueError("Automatic acquisition requires both directories.")
+        if (root, downloads) != (previous["root"], previous["download_root"]) and _ACTIVE_BOOKS:
+            raise BookBusy("Wait for active ebook operations before changing directories.")
         if root != previous["root"] and db.select_one(select(ebooks.c.id).where(ebooks.c.imported_at.is_not(None))):
             raise ValueError("The library directory is in use by imported books.")
         if (root, downloads) != (previous["root"], previous["download_root"]) and db.select_one(
@@ -100,8 +129,75 @@ def _expand(row):
     }
 
 
-def library():
-    return [_expand(row) for row in db.select_all(select(ebooks).order_by(ebooks.c.title, ebooks.c.id))]
+def _library_query(offset, limit, query="", wanted=False, imported=False):
+    stmt = select(ebooks).order_by(ebooks.c.title, ebooks.c.id).offset(offset).limit(limit)
+    if query:
+        needle = query.strip().lower()
+        stmt = stmt.where(
+            ebooks.c.title.icontains(needle, autoescape=True)
+            | ebooks.c.authors.icontains(needle, autoescape=True)
+            | select(ebook_editions.c.id)
+            .where(
+                ebook_editions.c.book_id == ebooks.c.id,
+                ebook_editions.c.isbn.icontains(needle, autoescape=True),
+            )
+            .exists()
+        )
+    if wanted:
+        stmt = stmt.where(ebooks.c.wanted == 1)
+    if imported:
+        stmt = stmt.where(ebooks.c.imported_at.is_not(None))
+    return stmt
+
+
+def library_page(offset, limit, *, query="", wanted=False, available=False):
+    records = _library_query(offset, limit + 1, query, wanted, available).subquery()
+    edition_columns = [column.label("edition_" + column.name) for column in ebook_editions.c]
+    rows = db.select_all(
+        select(
+            records,
+            *edition_columns,
+            ebook_jobs.c.title.label("release_title"),
+            ebook_jobs.c.protocol,
+            ebook_jobs.c.next_check_at,
+        )
+        .outerjoin(ebook_editions, ebook_editions.c.book_id == records.c.id)
+        .outerjoin(ebook_jobs, ebook_jobs.c.book_id == records.c.id)
+        .order_by(records.c.title, records.c.id)
+    )
+    root = _library_root(settings())
+    items = []
+    for row in rows[:limit]:
+        book = _expand({column.name: row[column.name] for column in ebooks.c})
+        installed = _library_file(book, root) is not None
+        if available and not installed:
+            continue
+        items.append(
+            {
+                **book,
+                "available": installed,
+                "edition": {column.name: row["edition_" + column.name] for column in ebook_editions.c}
+                if row["edition_id"]
+                else None,
+                "download": _download_info(row["release_title"], row["protocol"], row["next_check_at"]),
+            }
+        )
+    return {"items": items, "next_offset": offset + limit if len(rows) > limit else None}
+
+
+def catalog_page(offset, limit):
+    rows = db.select_all(_library_query(offset, limit + 1, imported=True))
+    root = _library_root(settings())
+    return (
+        [_expand(row) for row in rows[:limit] if _library_file(row, root)],
+        len(rows) > limit,
+    )
+
+
+def existing_requests(book_ids):
+    if not book_ids:
+        return set()
+    return {row["id"] for row in db.select_all(select(ebooks.c.id).where(ebooks.c.id.in_(book_ids)))}
 
 
 def edition(book_id):
@@ -112,18 +208,24 @@ def job(book_id):
     return db.select_one(select(ebook_jobs).where(ebook_jobs.c.book_id == book_id))
 
 
+def _download_info(title, protocol, next_check_at):
+    if title is None:
+        return None
+    return {"title": title, "protocol": protocol, "needs_review": next_check_at is None}
+
+
 def detail(book):
     active = job(book["id"])
     return {
         **book,
         "available": library_file(book) is not None,
         "edition": edition(book["id"]),
-        "download": {"title": active["title"], "protocol": active["protocol"]} if active else None,
+        "download": _download_info(active["title"], active["protocol"], active["next_check_at"]) if active else None,
     }
 
 
 def add(book_id, edition_id, monitored, wanted):
-    with LOCK:
+    with book_operation(book_id):
         if get_book(book_id):
             raise ValueError("The book is already in your library.")
         title, authors, preferred = metadata.lookup(book_id, edition_id)
@@ -132,7 +234,7 @@ def add(book_id, edition_id, monitored, wanted):
                 ebooks.insert().values(
                     id=book_id,
                     title=title,
-                    authors=json.dumps(authors),
+                    authors=json.dumps(authors, ensure_ascii=False),
                     monitored=int(monitored),
                     wanted=int(wanted),
                 )
@@ -158,16 +260,34 @@ def _destination(book, config):
     return root / filename
 
 
+def _library_root(config):
+    if not config["root"]:
+        return None
+    root = Path(config["root"])
+    try:
+        if root.resolve(strict=True) == root and root.is_dir():
+            return root
+    except OSError:
+        pass
+    return None
+
+
+def _library_file(book, root):
+    if not book["imported_at"] or root is None or not metadata.WORK_ID.fullmatch(book["id"]):
+        return None
+    path = root / (book["id"] + ".epub")
+    try:
+        if stat.S_ISREG(path.lstat().st_mode):
+            return path
+    except OSError:
+        pass
+    return None
+
+
 def library_file(book):
     if not book["imported_at"]:
         return None
-    try:
-        path = _destination(book, settings())
-        if path.is_file() and not path.is_symlink() and path.resolve() == path:
-            return path
-    except (OSError, ValueError):
-        return None
-    return None
+    return _library_file(book, _library_root(settings()))
 
 
 def attachment_name(book):
@@ -176,27 +296,32 @@ def attachment_name(book):
 
 
 def import_stream(book, source):
-    """Validate a staged copy and install it without overwriting existing bytes."""
-    with LOCK:
-        config = settings()
-        destination = _destination(book, config)
-        preferred = edition(book["id"])
-        # A deterministic staging name allows restart cleanup after a crash.
-        staging = destination.with_suffix(".epub.part")
-        staging.unlink(missing_ok=True)
+    """Import an uploaded file under this book's operation claim."""
+    with book_operation(book["id"]):
+        _import_stream(book, source, edition(book["id"]))
+    return detail(get_book(book["id"]))
+
+
+def _import_stream(book, source, preferred):
+    destination = _destination(book, settings())
+    # Unique names prevent one process from reusing or removing another publisher's stage.
+    with tempfile.NamedTemporaryFile(
+        dir=destination.parent, prefix=f".{book['id']}-", suffix=".part", delete=False
+    ) as target:
+        staging = Path(target.name)
         try:
-            with staging.open("xb") as target:
-                size = 0
-                while chunk := source.read(1024 * 1024):
-                    size += len(chunk)
-                    if size > epub.MAX_BYTES:
-                        raise ValueError("EPUB exceeds the size limit.")
-                    target.write(chunk)
-                target.flush()
-                os.fsync(target.fileno())
+            size = 0
+            while chunk := source.read(1024 * 1024):
+                size += len(chunk)
+                if size > epub.MAX_BYTES:
+                    raise ValueError("EPUB exceeds the size limit.")
+                target.write(chunk)
+            target.flush()
+            os.fsync(target.fileno())
+            target.close()
             epub.verify_identity(staging, book, preferred)
             try:
-                os.link(staging, destination, follow_symlinks=False)
+                publication.publish(staging, destination)
             except FileExistsError:
                 if destination.is_symlink() or not destination.is_file():
                     raise ValueError("The library destination is unsafe.") from None
@@ -214,8 +339,8 @@ def import_stream(book, source):
                 )
                 conn.execute(delete(ebook_jobs).where(ebook_jobs.c.book_id == book["id"]))
         finally:
+            target.close()
             staging.unlink(missing_ok=True)
-        return detail(get_book(book["id"]))
 
 
 def _same_bytes(first, second):
@@ -237,21 +362,33 @@ def import_completed(book, reported_path):
     if not location.is_absolute() or not location.is_relative_to(root) or location == root:
         raise ValueError("The client path is outside the configured download directory.")
     if location.resolve() != location or not location.exists():
-        raise ValueError("The completed download is unavailable at the client path.")
-    candidates = (location,) if location.is_file() else location.rglob("*")
-    matched = []
+        raise ImportUnavailable("The completed download is unavailable at the client path.")
     preferred = edition(book["id"])
+    if location.is_file():
+        if location.suffix.lower() != ".epub":
+            raise ValueError("The completed file is not an EPUB.")
+        with location.open("rb") as source:
+            _import_stream(book, source, preferred)
+        return
+    candidates = location.rglob("*")
+    matched = []
+    inspected = 0
     for count, path in enumerate(candidates):
         if count >= 2000:
             raise ValueError("The download contains too many entries.")
         if path.suffix.lower() != ".epub" or path.resolve() != path or not path.is_file():
             continue
+        inspected += 1
+        if inspected > 16:
+            raise ValueError("The download contains too many EPUB candidates. Import the correct file manually.")
         try:
-            epub.verify_identity(path, book, preferred)
+            epub.verify_identity(path, book, preferred, full=False)
         except ValueError:
             continue
         matched.append(path)
+        if len(matched) > 1:
+            break
     if len(matched) != 1:
         raise ValueError("Expected exactly one validated, matching EPUB in the completed download.")
     with matched[0].open("rb") as source:
-        return import_stream(book, source)
+        _import_stream(book, source, preferred)

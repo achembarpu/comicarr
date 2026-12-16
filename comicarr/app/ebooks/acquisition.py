@@ -16,6 +16,7 @@ import tempfile
 from base64 import b32decode
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
@@ -32,40 +33,80 @@ from comicarr.app.search import prowlarr
 
 CATEGORY = "comicarr-ebooks"
 MAX_DESCRIPTOR = 5 * 1024 * 1024
+MAX_SEARCH_RESPONSE = 2 * 1024 * 1024
+AUTOMATIC_QUALIFIERS = {"epub", "ebook", "ebooks", "retail", "english", "en", "drm", "free"}
+WRONG_FORMATS = {"audiobook", "audiobooks", "omnibus", "collection", "boxset", "cbz", "cbr", "m4b", "mp3"}
+ISBN_PATTERN = re.compile(r"(?<!\d)97[89](?:[- ]?\d){10}(?!\d)|(?<!\d)\d{9}[0-9X](?!\w)", re.I)
 
 
 class ProviderError(Exception):
     pass
 
 
-def _http(get, url, **kwargs):
-    try:
-        response = get(url, timeout=15, allow_redirects=False, **kwargs)
-        if response.status_code != 200:
-            raise ProviderError(f"Prowlarr returned HTTP {response.status_code}.")
-        return response
-    except requests.RequestException as e:
-        raise ProviderError("Could not reach Prowlarr.") from e
+def _read_bounded(response, limit):
+    body = bytearray()
+    for chunk in response.iter_content(64 * 1024):
+        body.extend(chunk)
+        if len(body) > limit:
+            raise ProviderError("Prowlarr response exceeds the size limit.")
+    return bytes(body)
+
+
+def _remove_sequence(tokens, sequence):
+    width = len(sequence)
+    for index in range(len(tokens) - width + 1):
+        if width and tokens[index : index + width] == sequence:
+            return tokens[:index] + tokens[index + width :]
+    return None
 
 
 def _matches(title, book, edition):
-    words = metadata.words(title)
-    if {"audiobook", "audiobooks", "omnibus", "collection", "boxset", "cbz", "cbr", "m4b", "mp3"} & set(words):
-        return False
-    if "epub" not in words:
-        return False
+    """Return None for unrelated releases or whether a plausible release can auto-grab."""
+    tokens = metadata.words(title)
+    if WRONG_FORMATS.intersection(tokens):
+        return None
     expected = edition["isbn"] if edition else None
-    if expected and any(
-        metadata.isbn13(match) == expected
-        for match in re.findall(r"(?<!\d)97[89](?:[- ]?\d){10}(?!\d)|(?<!\d)\d{9}[0-9X](?!\w)", title, re.I)
-    ):
-        return True
-    targets = [book["title"]] + ([edition["title"]] if edition else [])
-    return any(metadata.contains(words, metadata.words(target)) for target in targets) and any(
-        metadata.contains(words, name) or metadata.contains(words, name[-1:] + name[:-1])
-        for author in book["authors"]
-        if (name := metadata.words(author))
-    )
+    explicit = {isbn for match in ISBN_PATTERN.findall(title) if (isbn := metadata.isbn13(match))}
+    epub_label = "epub" in tokens
+    if expected in explicit:
+        return epub_label and explicit == {expected}
+
+    terms = [book["title"]] + ([edition["title"]] if edition else [])
+    plausible = False
+    for term in terms:
+        after_title = _remove_sequence(tokens, metadata.words(term))
+        if after_title is None:
+            continue
+        for author in book["authors"]:
+            name = metadata.words(author)
+            remainder = _remove_sequence(after_title, name)
+            if remainder is None:
+                remainder = _remove_sequence(after_title, name[-1:] + name[:-1])
+            if remainder is None:
+                continue
+            plausible = True
+            if expected and explicit:
+                continue
+            if epub_label and all(
+                token in AUTOMATIC_QUALIFIERS or re.fullmatch(r"(?:19|20)[0-9]{2}", token) for token in remainder
+            ):
+                return True
+    return False if plausible else None
+
+
+def _known_hash(entry):
+    digest = str(entry.get("infoHash") or "").lower()
+    if re.fullmatch(r"[a-f0-9]{40}", digest) and digest != "0" * 40:
+        return digest
+    for value in (entry.get("magnetUrl"), entry.link):
+        if isinstance(value, str) and value.startswith("magnet:"):
+            try:
+                digest = _torrent_hash(value)
+                if digest != "0" * 40:
+                    return digest
+            except ProviderError:
+                continue
+    return None
 
 
 def releases(book):
@@ -84,30 +125,31 @@ def releases(book):
     endpoint = prowlarr.base_url(config.PROWLARR_HOST) + prowlarr.SEARCH_PATH
     found = {}
     for value in queries:
-        response = _http(
-            requests.get,
-            endpoint,
-            params={"type": "search", "limit": 100, "query": value, "categories": prefs["categories"].split(",")},
-            headers={"X-Api-Key": config.PROWLARR_APIKEY},
-            verify=config.PROWLARR_VERIFY,
-        )
-        for protocol in protocols:
-            try:
-                entries = prowlarr.entries_from_response(response.content, protocol)
-            except ValueError as e:
-                raise ProviderError("Prowlarr returned an unreadable search response.") from e
-            for entry in entries:
-                if not _matches(entry.title, book, preferred):
+        try:
+            by_protocol = _search_indexers(endpoint, value, config, prefs, protocols)
+        except ProviderError:
+            if found:
+                break  # Keep useful title matches when the supplementary ISBN search fails.
+            raise
+        for protocol, entries in by_protocol.items():
+            for entry in entries[:100]:
+                eligible = _matches(entry.title, book, preferred)
+                if eligible is None:
                     continue
                 link = entry.link
-                source = urlsplit(link)
+                try:
+                    source = urlsplit(link)
+                except ValueError:
+                    continue
                 server = urlsplit(endpoint)
                 same_origin = (source.scheme, source.netloc) == (server.scheme, server.netloc)
                 if not (same_origin or (protocol == prowlarr.TORRENT and source.scheme == "magnet")):
                     continue
                 identity = entry.id if entry.id != entry.link else f"{entry.title}\n{entry.size}"
-                key = hashlib.sha256(f"{protocol}\n{entry.indexer}\n{identity}".encode()).hexdigest()
-                found[key] = {
+                digest = _known_hash(entry) if protocol == prowlarr.TORRENT else None
+                unique = digest or f"{entry.indexer}\n{identity}"
+                key = hashlib.sha256(f"{protocol}\n{unique}".encode()).hexdigest()
+                candidate = {
                     "id": key,
                     "title": entry.title,
                     "protocol": protocol,
@@ -115,10 +157,39 @@ def releases(book):
                     "indexer": entry.indexer,
                     "seeders": _number(entry.get("seeders")),
                     "size": _number(entry.size),
+                    "eligible": eligible,
                 }
+                existing = found.get(key)
+                if not existing or (eligible, candidate["seeders"]) > (existing["eligible"], existing["seeders"]):
+                    found[key] = candidate
 
     first = prowlarr.TORRENT if prefs["torrent_first"] else prowlarr.USENET
-    return sorted(found.values(), key=lambda item: (item["protocol"] != first, -item["seeders"], item["title"]))
+    return sorted(
+        found.values(),
+        key=lambda item: (item["protocol"] != first, not item["eligible"], -item["seeders"], item["title"]),
+    )
+
+
+def _search_indexers(endpoint, query, config, prefs, protocols):
+    try:
+        with requests.get(
+            endpoint,
+            stream=True,
+            timeout=10,
+            allow_redirects=False,
+            params={"type": "search", "limit": 100, "query": query, "categories": prefs["categories"].split(",")},
+            headers={"X-Api-Key": config.PROWLARR_APIKEY},
+            verify=config.PROWLARR_VERIFY,
+        ) as response:
+            if response.status_code != 200:
+                raise ProviderError(f"Prowlarr returned HTTP {response.status_code}.")
+            content = _read_bounded(response, MAX_SEARCH_RESPONSE)
+    except requests.RequestException as e:
+        raise ProviderError("Could not reach Prowlarr.") from e
+    try:
+        return {protocol: prowlarr.entries_from_response(content, protocol) for protocol in protocols}
+    except ValueError as e:
+        raise ProviderError("Prowlarr returned an unreadable search response.") from e
 
 
 def _number(value):
@@ -154,15 +225,10 @@ def _descriptor(link, *, torrent):
             return location
         if response.status_code != 200:
             raise ProviderError(f"Prowlarr download returned HTTP {response.status_code}.")
-        chunks = bytearray()
         try:
-            for chunk in response.iter_content(65536):
-                chunks.extend(chunk)
-                if len(chunks) > MAX_DESCRIPTOR:
-                    raise ProviderError("Download descriptor exceeds the size limit.")
+            return _read_bounded(response, MAX_DESCRIPTOR)
         except requests.RequestException as e:
             raise ProviderError("Could not retrieve the Prowlarr download descriptor.") from e
-        return bytes(chunks)
 
 
 def _torrent_hash(magnet):
@@ -213,6 +279,7 @@ def _submit(book, release):
                 token=token,
                 protocol=release["protocol"],
                 client_id=client_id if torrent else None,
+                next_check_at=service.now(),
                 title=release["title"],
             )
         )
@@ -244,15 +311,18 @@ def _submit(book, release):
         raise ProviderError("Download submission is awaiting confirmation from the client.") from e
 
 
-def grab(book, release_id=None):
-    with service.LOCK:
+def grab(book, release_id=None, *, scheduled=False):
+    with service.book_operation(book["id"]):
         book = service.get_book(book["id"])
+        if scheduled and not (book["wanted"] and book["monitored"] and service.settings()["automatic"]):
+            return None
         if service.job(book["id"]) or service.library_file(book):
             raise ValueError("This book already has an active download or a library file.")
         prefs = service.settings()
         if not (prefs["root"] and prefs["download_root"]):
             raise ValueError("Configure the ebook library and download directories first.")
         service.change(book["id"], checked_at=service.now())
+        deadline = monotonic() + 35
         candidates = [item for item in releases(book) if not release_id or item["id"] == release_id]
         if release_id and not candidates:
             raise ValueError("This release is no longer available. Search indexers again.")
@@ -260,10 +330,13 @@ def grab(book, release_id=None):
         attempts = {prowlarr.TORRENT: 0, prowlarr.USENET: 0}
         for item in candidates:
             protocol = item["protocol"]
-            if protocol == prowlarr.TORRENT and item["seeders"] < 1 and not release_id:
+            if not release_id and (not item["eligible"] or protocol == prowlarr.TORRENT and item["seeders"] < 1):
                 continue
-            if attempts[protocol] >= 6:
+            if attempts[protocol] >= 2:
                 continue
+            if monotonic() >= deadline:
+                failures.append("The release search reached its time budget. Try again.")
+                break
             attempts[protocol] += 1
             try:
                 _submit(book, item)
@@ -288,54 +361,121 @@ def _completed(job):
                 if row.get("state") in {"error", "missingFiles"}:
                     raise ValueError("qBittorrent reported a failed download.")
                 if row.get("progress") == 1 and row.get("amount_left") == 0:
-                    return row.get("content_path")
-                return None
-        return None
+                    if not row.get("content_path"):
+                        raise service.ImportUnavailable("qBittorrent did not return a completed path.")
+                    return True, row["content_path"]
+                return True, None
+        return False, None
+
     client = SABnzbd({})
-    for row in client.list_history_slots(
-        search="comicarr-ebook-" + token,
-        limit=20,
-    ):
-        if row.get("category") != CATEGORY:
-            continue
-        if job["client_id"]:
-            if row.get("nzo_id") != job["client_id"]:
-                continue
-        elif not any(
-            row.get(field) in ("comicarr-ebook-" + token, "comicarr-ebook-" + token + ".nzb")
-            for field in ("name", "nzb_name")
-        ):
+    name = "comicarr-ebook-" + token
+    for row in client.list_history_slots(search=name, limit=20):
+        if not _sab_matches(row, job, name):
             continue
         if row.get("status") == "Failed":
             raise ValueError("SABnzbd reported a failed download.")
         if row.get("status") == "Completed":
-            return row.get("storage")
-    return None
+            if not row.get("storage"):
+                raise service.ImportUnavailable("SABnzbd did not return a completed path.")
+            return True, row["storage"]
+        return True, None
+    for row in client.list_queue_slots(
+        search=None if job["client_id"] else name,
+        limit=20,
+        nzo_id=job["client_id"],
+    ):
+        if _sab_matches(row, job, name):
+            if not job["client_id"] and row.get("nzo_id"):
+                _write_client_id(job["book_id"], row["nzo_id"])
+            return True, None
+    return False, None
 
 
-def reconcile(book_id):
-    with service.LOCK:
+def _sab_matches(row, job, name):
+    if row.get("category", row.get("cat")) != CATEGORY:
+        return False
+    if job["client_id"]:
+        return row.get("nzo_id") == job["client_id"]
+    return any(row.get(field) in (name, name + ".nzb") for field in ("name", "nzb_name", "filename"))
+
+
+def _schedule(book_id, *, after=None, missing_since=None, message=None):
+    if after is not None:
+        after = (datetime.now(timezone.utc) + after).isoformat(timespec="seconds")
+    with db.get_engine().begin() as conn:
+        conn.execute(
+            update(ebook_jobs)
+            .where(ebook_jobs.c.book_id == book_id)
+            .values(
+                next_check_at=after,
+                missing_since=missing_since,
+            )
+        )
+        conn.execute(update(ebooks).where(ebooks.c.id == book_id).values(message=message))
+
+
+def reconcile(book_id, *, force=False):
+    with service.book_operation(book_id):
         active = service.job(book_id)
         book = service.get_book(book_id)
         if not active or not book:
             return
+        current = service.now()
+        if not force and (active["next_check_at"] is None or active["next_check_at"] > current):
+            return
         try:
-            path = _completed(active)
+            present, path = _completed(active)
             if path:
                 service.import_completed(book, path)
-        except ValueError as e:
-            service.change(book_id, message=str(e))
+                return
+            if present:
+                _schedule(book_id, after=timedelta(minutes=3))
+                return
+            missing = active["missing_since"] or current
+            elapsed = datetime.fromisoformat(current) - datetime.fromisoformat(missing)
+            if elapsed >= timedelta(minutes=15):
+                _schedule(
+                    book_id,
+                    missing_since=missing,
+                    message=(
+                        "The download client no longer lists this job. Check the client, then clear tracking or retry the check."
+                    ),
+                )
+            else:
+                _schedule(
+                    book_id,
+                    after=timedelta(minutes=3),
+                    missing_since=missing,
+                    message="Waiting for the download client to list this job.",
+                )
+        except service.ImportUnavailable as e:
+            _schedule(book_id, after=timedelta(minutes=30), message=str(e))
         except Exception as e:
-            logger.warn(f"[EBOOKS] Could not reconcile {book_id}: {type(e).__name__}")
-            service.change(book_id, message="Could not check the download client or open its completed path.")
+            if isinstance(e, ValueError) and not isinstance(e, requests.RequestException):
+                _schedule(book_id, message=str(e))
+            else:
+                logger.warn(f"[EBOOKS] Could not reconcile {book_id}: {type(e).__name__}")
+                _schedule(
+                    book_id,
+                    after=timedelta(minutes=30),
+                    message="Could not check the download client or open its completed path.",
+                )
 
 
 def tick():
     if not service.settings()["root"]:
         return
-    jobs = db.select_all(select(ebook_jobs.c.book_id))
+    jobs = db.select_all(
+        select(ebook_jobs.c.book_id)
+        .where(ebook_jobs.c.next_check_at <= service.now())
+        .order_by(ebook_jobs.c.next_check_at, ebook_jobs.c.book_id)
+        .limit(4)
+    )
     for job in jobs:
-        reconcile(job["book_id"])
+        try:
+            reconcile(job["book_id"])
+        except service.BookBusy:
+            continue
     if not service.settings()["automatic"]:
         return
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat(timespec="seconds")
@@ -353,10 +493,9 @@ def tick():
     )
     for item in backlog:
         try:
-            with service.LOCK:
-                book = service.get_book(item["id"])
-                if book["wanted"] and book["monitored"] and service.settings()["automatic"]:
-                    grab(book)
+            grab(service.get_book(item["id"]), scheduled=True)
+        except service.BookBusy:
+            continue
         except (ProviderError, ValueError) as e:
             service.change(item["id"], message=str(e))
         except Exception as e:
