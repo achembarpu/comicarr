@@ -270,8 +270,9 @@ def test_numbered_pack_query_filters_before_chapter_evaluation(monkeypatch, prow
         )
     )
     pack = {"title": "Spy x Family v01-15 + 098.1, 109-125 (2020-2025) (Digital)"}
-    unrelated = {"title": "Spy x Family v01 (2020) (Digital)"}
-    monkeypatch.setattr(prowlarr, "entries_from_response", lambda *_: [pack, unrelated])
+    single = {"title": "Spy x Family v01 (2020) (Digital)"}
+    chapter = {"title": "Spy x Family c001 (2020) (Digital)"}
+    monkeypatch.setattr(prowlarr, "entries_from_response", lambda *_: [pack, single, chapter])
     seen = []
 
     def evaluate(self, entries, info):
@@ -303,4 +304,4 @@ def test_numbered_pack_query_filters_before_chapter_evaluation(monkeypatch, prow
 
     assert len(prowlarr_calls) == 1
     assert "query=spy%20x%20family%20v01&" in prowlarr_calls[0]
-    assert seen == [([pack], "Spy x Family", None, "2")]
+    assert seen == [([pack, single], "Spy x Family", None, "2")]

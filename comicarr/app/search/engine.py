@@ -407,7 +407,7 @@ def _search_init(
             manga_terms = _build_manga_search_terms(ComicName, chapter_number, volume_number)
             if manga_terms:
                 manga_chapter_terms = frozenset(manga_terms)
-                if _allow_packs_enabled(allow_packs) and runtime.current().config.ENABLE_TORRENT_SEARCH:
+                if _allow_packs_enabled(allow_packs) and (manual or runtime.current().config.ENABLE_TORRENT_SEARCH):
                     volume_terms = search_terms_for_target(ComicName, {"kind": "volume", "number": volume_number})
                     manga_pack_term = next(iter(volume_terms), None)
                 logger.fdebug("[SEARCH-MANGA] Generated %d search variations: %s" % (len(manga_terms), manga_terms))
@@ -1206,6 +1206,9 @@ def NZB_SEARCH(
         "manga_match_name": manga_match_name,
         "manga_names": tuple((manga_volume_terms or {}).values()),
         "Publisher": Publisher,
+        "manga_search": bool(manga_series_name),
+        "manga_creator": Publisher if manga_series_name else None,
+        "manga_chapter_volume_pass": manga_pack_pass,
         "manga_query_name": manga_series_name if manga_numbered_query else None,
         "nzbprov": nzbprov,
         "RSS": RSS,
@@ -1590,12 +1593,16 @@ def NZB_SEARCH(
                         entries = verified_matches["entries"]
                         returned = len(entries)
                         if manga_pack_pass:
-                            from comicarr.app.search.packs import parse_pack_title
+                            from comicarr.app.search.packs import parse_pack_title, parse_single_volume_title
 
                             entries = [
                                 entry
                                 for entry in entries
-                                if (pack_info := parse_pack_title(entry.get("title"))) and pack_info["kind"] == "volume"
+                                if (
+                                    pack_info := parse_pack_title(entry.get("title"))
+                                    or parse_single_volume_title(entry.get("title"))
+                                )
+                                and pack_info["kind"] == "volume"
                             ]
                         elif cmloopit == 0 and not unfiltered_pass_active():
                             from comicarr.app.search.packs import pack_shaped

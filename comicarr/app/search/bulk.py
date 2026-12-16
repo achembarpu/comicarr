@@ -78,7 +78,7 @@ def _value_predicate(column, value):
     return column.is_(None) if value is None else column == value
 
 
-def selection_from_detail(detail):
+def selection_from_detail(detail, *, include_undated_manga=False):
     """Return canonical eligible source records for a projected series detail."""
 
     comic_rows = detail.get("comic") or []
@@ -88,7 +88,13 @@ def selection_from_detail(detail):
     series_status = comic.get("Status")
     candidates = []
     for row in list(detail.get("issues") or []) + list(detail.get("annuals") or []):
-        if not row.get("eligible") or row.get("owned") or row.get("inFlight"):
+        eligible = row.get("eligible") or (
+            include_undated_manga
+            and not row.get("annual")
+            and row.get("eligibilityReason") == "missing_date"
+            and row.get("rawAcquisitionIntent") == "wanted"
+        )
+        if not eligible or row.get("owned") or row.get("inFlight"):
             continue
         entity_id = row.get("id") or row.get("issueId") or row.get("IssueID")
         if entity_id is None:

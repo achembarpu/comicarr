@@ -378,3 +378,49 @@ def test_bulk_search_retries_only_the_failed_queue_handoff(monkeypatch):
     assert repeated["status"] == "accepted"
     assert attempted == ["annual-1", "issue-1", "annual-1"]
     assert all(item["dispatch_state"] == "accepted" for item in RunLedger(db.get_engine()).list_items(first["run_id"]))
+
+
+def test_interactive_manga_search_can_review_an_explicitly_wanted_undated_chapter():
+    from comicarr.app.search import interactive
+
+    _seed_series()
+    with db.get_engine().begin() as conn:
+        conn.execute(comics.update().where(comics.c.ComicID == "160294").values(ContentType="manga"))
+        conn.execute(
+            issues.update()
+            .where(issues.c.IssueID == "issue-1")
+            .values(ReleaseDate=None, AcquisitionIntent="wanted", Status="Wanted")
+        )
+
+    assert [row["entity_id"] for row in interactive._series_missing_items(_ctx(), "160294")] == [
+        "annual-1",
+        "issue-1",
+    ]
+    entity = {"entity_type": "issue", "entity_id": "issue-1"}
+    assert interactive._candidate_eligibility(entity)["status"]
+    with db.get_engine().begin() as conn:
+        conn.execute(comics.update().where(comics.c.ComicID == "160294").values(Status="Paused"))
+    assert not interactive._candidate_eligibility(entity)["status"]
+
+
+def test_routine_and_comic_search_still_require_dates():
+    from comicarr.app.search import interactive
+    from comicarr.app.search.bulk import selection_from_detail
+    from comicarr.app.search.commands import evaluate_search_candidate
+    from comicarr.app.series.queries import get_search_candidate_state
+
+    _seed_series()
+    with db.get_engine().begin() as conn:
+        conn.execute(
+            issues.update()
+            .where(issues.c.IssueID == "issue-1")
+            .values(ReleaseDate=None, AcquisitionIntent="wanted", Status="Wanted")
+        )
+    entity = {"entity_type": "issue", "entity_id": "issue-1"}
+    assert not interactive._candidate_eligibility(entity)["status"]
+    with db.get_engine().begin() as conn:
+        conn.execute(comics.update().where(comics.c.ComicID == "160294").values(ContentType="manga"))
+    detail = series_service.get_comic_detail(_ctx(), "160294")
+    assert [row["entity_id"] for row in selection_from_detail(detail)] == ["annual-1"]
+    candidate = get_search_candidate_state("issue-1", entity_type="issue")
+    assert not evaluate_search_candidate(candidate, release_date=None, digital_date=None, issue_date=None)["status"]

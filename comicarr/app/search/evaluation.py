@@ -602,7 +602,12 @@ class EvaluationSession:
                     logger.fdebug("Invalid date found. Unable to continue - skipping result. Error returned: %s" % e)
                     self._reject("invalid.pubdate_missing", cause=e)
 
-        if UseFuzzy == "1" or manga_volume_pass:
+        undated_manual_manga = (
+            manual
+            and is_info.get("manga_search")
+            and all(value in (None, "", "0000-00-00") for value in (StoreDate, IssueDate, digitaldate))
+        )
+        if UseFuzzy == "1" or manga_volume_pass or undated_manual_manga:
             if manga_volume_pass:
                 # The store-date comparison exists because a periodical's issue
                 # NUMBER recycles across runs -- #6 of a 2016 run and #6 of a
@@ -619,7 +624,7 @@ class EvaluationSession:
                     "[MANGA] Volume pass - the volume number identifies the book,"
                     " ignoring store date comparison entirely."
                 )
-            else:
+            elif not undated_manual_manga:
                 logger.fdebug("Year has been fuzzied for this series, ignoring store date comparison entirely.")
         else:
             if StoreDate is None or StoreDate == "0000-00-00":
@@ -776,9 +781,16 @@ class EvaluationSession:
         else:
             if pack is not True and allow_packs and "DDL" not in nzbprov:
                 from comicarr.app.manga.acquisition import booktype_bypasses_format_gates as _manga_bypass
-                from comicarr.app.search.packs import parse_pack_title, parse_series_pack_title
+                from comicarr.app.search.packs import (
+                    manga_pack_title_matches,
+                    parse_pack_title,
+                    parse_series_pack_title,
+                    parse_single_volume_title,
+                )
 
                 detected_pack = parse_pack_title(ComicTitle)
+                if detected_pack is None and is_info.get("manga_chapter_volume_pass"):
+                    detected_pack = parse_single_volume_title(ComicTitle)
                 if detected_pack is not None and detected_pack["kind"] == "volume":
                     volume_ok = booktype in ("TPB", "HC", "GN", "TPB/GN/HC/One-Shot") or _manga_bypass(booktype)
                     if not volume_ok:
@@ -786,6 +798,10 @@ class EvaluationSession:
                 if detected_pack is None and _manga_bypass(booktype):
                     detected_pack = parse_series_pack_title(ComicTitle)
             if detected_pack is not None:
+                if (
+                    is_info.get("manga_chapter_volume_pass") or (undated_manual_manga and _manga_bypass(booktype))
+                ) and not manga_pack_title_matches(detected_pack, match_name, is_info.get("manga_creator")):
+                    self._reject("rejected.series_mismatch")
                 logger.fdebug(
                     "[PACK-DETECT] %s detected as a multi-%s release covering %s"
                     % (ComicTitle, detected_pack["kind"], detected_pack["issues"])

@@ -822,6 +822,11 @@ def get_all_chapters(manga_id, languages=None, include_unavailable=True):
     if include_unavailable:
         manga_details = get_manga_details(manga_id)
         last_chapter_str = manga_details.get("last_chapter")
+        single_volume = manga_details.get("status") == "completed" and str(manga_details.get("last_volume")) == "1"
+        if single_volume and all(chapter.get("volume") in (None, "", "1") for chapter in all_chapters):
+            all_chapters = [dict(chapter, volume="1") for chapter in all_chapters]
+        else:
+            single_volume = False
 
         if last_chapter_str:
             try:
@@ -837,7 +842,7 @@ def get_all_chapters(manga_id, languages=None, include_unavailable=True):
                         {
                             "id": f"unavailable-{manga_id}-{ch_num}",
                             "chapter": ch_num_str,
-                            "volume": None,
+                            "volume": "1" if single_volume else None,
                             "title": None,
                             "language": "en",
                             "pages": 0,

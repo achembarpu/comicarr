@@ -29,6 +29,10 @@ _VOLUME_RANGE = re.compile(
     r"\bv(?:ol(?:ume)?s?)?\.?\s*(?P<start>\d{1,3})\s*[-–]\s*(?:v(?:ol(?:ume)?s?)?\.?\s*)?(?P<end>\d{1,3})(?!\d)",
     re.IGNORECASE,
 )
+_SINGLE_VOLUME = re.compile(
+    r"\bv(?:ol(?:ume)?)?\.?\s*(?P<number>0*[1-9]\d{0,2})(?=\s|$)",
+    re.IGNORECASE,
+)
 _CHAPTER_RANGE = re.compile(
     r"\bc(?:h(?:apter)?s?)?\.?\s*(?P<start>\d{1,4}(?:\.\d+)?)\s*[-–]\s*c?h?\.?\s*(?P<end>\d{1,4}(?:\.\d+)?)(?!\d)",
     re.IGNORECASE,
@@ -111,6 +115,46 @@ def parse_pack_title(title):
             "booktype": booktype,
         }
     return None
+
+
+def manga_pack_title_matches(pack, series_name, creator=None):
+    """Match the full manga title, allowing an attributed edition by a known creator."""
+    found = pack["series"].casefold()
+    expected = series_name.casefold()
+    if found == expected:
+        return True
+    title, separator, byline = re.sub(r"\s[–—]\s", " - ", found).partition(" - ")
+    if not separator or title != expected or not creator:
+        return False
+    known_creator = re.findall(r"[^\W\d_]+", creator.casefold())
+    credited = byline.split(" x ")
+    return (
+        len(known_creator) >= 2
+        and len(credited) >= 2
+        and all(re.fullmatch(r"[^\W\d_]+(?: [^\W\d_]+)*", name) for name in credited)
+        and any(name in (known_creator[0], known_creator[-1], " ".join(known_creator)) for name in credited)
+    )
+
+
+def parse_single_volume_title(title):
+    """Parse an explicitly numbered archive for a chapter's volume lookup."""
+    if not title or not isinstance(title, str):
+        return None
+    stripped = _PARENTHESIZED.sub(" ", title).strip()
+    match = _SINGLE_VOLUME.search(stripped)
+    if not match or stripped[match.end() :].strip():
+        return None
+    series = _series_before(stripped, match.start())
+    if not series:
+        return None
+    year = _FIRST_YEAR.search(title)
+    return {
+        "series": series,
+        "issues": str(int(match.group("number"))),
+        "kind": "volume",
+        "year": year.group(1) if year else None,
+        "booktype": "TPB",
+    }
 
 
 def parse_series_pack_title(title):

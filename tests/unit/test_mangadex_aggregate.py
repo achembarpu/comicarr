@@ -141,3 +141,25 @@ class TestAggregateValues:
         from comicarr.app.manga import mangadex
 
         assert list(mangadex._aggregate_values(None)) == []
+
+
+@pytest.mark.parametrize(
+    ("status", "last_volume", "expected"),
+    [
+        ("completed", "1", "1"),
+        ("ongoing", "1", None),
+        ("completed", "2", None),
+    ],
+)
+def test_placeholder_volume_requires_a_completed_single_volume(monkeypatch, status, last_volume, expected):
+    from comicarr.app.manga import mangadex
+
+    monkeypatch.setattr(mangadex, "_CHAPTER_CACHE", {})
+    monkeypatch.setattr(mangadex, "get_manga_chapters", lambda *args, **kwargs: {})
+    monkeypatch.setattr(
+        mangadex,
+        "get_manga_details",
+        lambda *_: {"status": status, "last_chapter": "2", "last_volume": last_volume},
+    )
+    chapters = mangadex.get_all_chapters(MANGA_ID, languages=["en"])
+    assert [chapter["volume"] for chapter in chapters] == [expected, expected]

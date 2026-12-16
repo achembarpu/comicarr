@@ -52,10 +52,13 @@ _ISSUE_NUMBER_STEP = 1000
 def _series_missing_items(ctx, series_id):
     """Eligible missing issues for a series-scoped Interactive release search."""
 
+    from comicarr.app.common.series_kind import is_manga
     from comicarr.app.search.bulk import selection_from_detail
     from comicarr.app.series.service import get_comic_detail
 
-    return selection_from_detail(get_comic_detail(ctx, series_id))
+    detail = get_comic_detail(ctx, series_id)
+    comic = (detail.get("comic") or [{}])[0]
+    return selection_from_detail(detail, include_undated_manga=is_manga(comic))
 
 
 def _ordered_missing(missing):
@@ -582,15 +585,14 @@ def _candidate_eligibility(entity):
     )
     if candidate is None:
         return {"status": False, "reason": "tracked item no longer exists"}
-    return search.searchforissue_checker(
-        entity["entity_id"],
-        entity.get("release_date"),
-        entity.get("issue_date"),
-        entity.get("digital_date"),
-        {
-            "candidate": candidate,
-            "entity_type": entity["entity_type"],
-        },
+    from comicarr.app.search.commands import evaluate_search_candidate
+
+    return evaluate_search_candidate(
+        candidate,
+        release_date=entity.get("release_date"),
+        digital_date=entity.get("digital_date"),
+        issue_date=entity.get("issue_date"),
+        allow_undated_manga=entity["entity_type"] == "issue",
     )
 
 

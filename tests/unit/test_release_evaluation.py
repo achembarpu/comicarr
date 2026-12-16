@@ -903,3 +903,42 @@ def test_a_prowlarr_pack_found_again_keeps_its_release_id(monkeypatch):
 
     assert first.startswith("prowlarr-")
     assert again == first
+
+
+def test_undated_manga_accepts_explicit_volume_for_a_linked_chapter(monkeypatch):
+    lookup = MagicMock(return_value={"valid": True, "issues": [{"issueid": "issue-1"}]})
+    monkeypatch.setattr(evaluation_module._pack_membership, "issue_find_ids", lookup)
+    info = _info(
+        ComicName="NOiSE v01",
+        manga_query_name="NOiSE",
+        manga_search=True,
+        manga_chapter_volume_pass=True,
+        booktype="Manga",
+        allow_packs=True,
+        UseFuzzy="0",
+        StoreDate=None,
+        IssueDate=None,
+    )
+    result = _evaluate(_entry(title="NOiSE v01 (2007) (Digital) (1r0n)"), info)
+    assert _reason(result) == "accepted.pack"
+    assert lookup.call_args.args[2] == "1"
+    assert lookup.call_args.kwargs["kind"] == "volume"
+    unrelated = _evaluate(_entry(title="Anonymous Noise v01 (2017) (Digital)"), info)
+    assert _reason(unrelated) == "rejected.series_mismatch"
+
+
+def test_undated_manga_complete_pack_retains_credit_subtitle(monkeypatch):
+    lookup = MagicMock(return_value={"valid": True, "issues": [{"issueid": "issue-1"}]})
+    monkeypatch.setattr(evaluation_module._pack_membership, "issue_find_ids", lookup)
+    info = _info(
+        ComicName="Pluto",
+        manga_search=True,
+        manga_creator="Tezuka Osamu",
+        booktype="Manga",
+        allow_packs=True,
+        UseFuzzy="0",
+        StoreDate=None,
+        IssueDate=None,
+    )
+    result = _evaluate(_entry(title="Pluto - Urasawa x Tezuka (2009-2010) (Digital)"), info)
+    assert _reason(result) == "accepted.pack"
