@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 import { BookOpen, Download, Search } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import ImportEpubs from "@/components/ebooks/ImportEpubs";
 import PageHeader from "@/components/layout/PageHeader";
 import LibraryTabs from "@/components/series/LibraryTabs";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -65,7 +66,9 @@ interface Settings {
 }
 
 export default function EbooksPage() {
-  const [view, setView] = useState<"books" | "discover" | "settings">("books");
+  const [view, setView] = useState<
+    "books" | "discover" | "settings" | "import"
+  >("books");
   const [filter, setFilter] = useState<"all" | "wanted" | "available">("all");
   const [query, setQuery] = useState("");
   const filterQuery = useDebounce(query.trim(), 250);
@@ -124,6 +127,13 @@ export default function EbooksPage() {
               <Trans>Find ebooks</Trans>
             </Button>
             <Button
+              variant={view === "import" ? "default" : "outline"}
+              aria-pressed={view === "import"}
+              onClick={() => setView("import")}
+            >
+              <Trans>Import EPUB files</Trans>
+            </Button>
+            <Button
               variant={view === "settings" ? "default" : "outline"}
               aria-pressed={view === "settings"}
               onClick={() => setView("settings")}
@@ -133,6 +143,7 @@ export default function EbooksPage() {
           </div>
           {view === "discover" && <Discover />}
           {view === "settings" && <EbookSettings />}
+          {view === "import" && <ImportEpubs />}
           {view === "books" && (
             <>
               <div className="flex flex-wrap gap-2">

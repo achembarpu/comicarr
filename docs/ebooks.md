@@ -118,3 +118,20 @@ registered application routes.
 [Open Library Search API](https://openlibrary.org/dev/docs/api/search)
 
 [SABnzbd API reference](https://sabnzbd.org/wiki/advanced/api)
+
+## Bring EPUB files into Comicarr
+
+Open **Library → Ebooks → Import EPUB files**, choose up to 12 files, and
+review the embedded metadata and proposed matches. Select the rows to copy
+and choose **Import selected EPUBs**. If an EPUB supplies no reliable match,
+Comicarr creates a local book from the title, authors and identifiers in the
+file. This works with Open Library offline. To use an Open Library record,
+request the work first, then preview the EPUB again and select the match.
+
+Re-uploading byte-identical content returns the existing book. A different
+file cannot replace an attached EPUB. Review the match or explicitly keep
+the file as a separate book. If the bytes change after preview, preview the
+new file before importing. The workflow accepts ordinary EPUB uploads and
+keeps the original files untouched. A previous library does not need to be
+mounted in Comicarr. Compare the downloaded EPUBs against the originals
+before retiring that library.

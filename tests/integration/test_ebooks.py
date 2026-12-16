@@ -45,7 +45,7 @@ ATOM = "{http://www.w3.org/2005/Atom}"
 CREDENTIALS = ("reader", "fixture-password")
 
 
-def make_epub(*, title="The &amp; Glass Compass", isbn=ISBN, malicious_name=None, external=False):
+def make_epub(*, title="The &amp; Glass Compass", isbn=ISBN, malicious_name=None, external=False, marker=None):
     data = io.BytesIO()
     with ZipFile(data, "w") as archive:
         archive.writestr("mimetype", "application/epub+zip")
@@ -90,6 +90,8 @@ def make_epub(*, title="The &amp; Glass Compass", isbn=ISBN, malicious_name=None
               <head><title>Prologue</title></head><body><p>Synthetic fixture.</p></body>
             </html>""",
         )
+        if marker:
+            archive.writestr("Book/test-marker.txt", marker)
         if malicious_name:
             archive.writestr(malicious_name, "fixture")
     return data.getvalue()
@@ -98,7 +100,7 @@ def make_epub(*, title="The &amp; Glass Compass", isbn=ISBN, malicious_name=None
 @pytest.fixture
 def isolated(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path / 'fixture.db'}")
-    assert upgrade_database(engine) == "0027_ebook_job_retries"
+    assert upgrade_database(engine) == "0028_ebook_file_metadata"
     monkeypatch.setattr(db, "get_engine", lambda: engine)
     monkeypatch.setattr(series_service, "_havetotals_cache", None)
     root = tmp_path / "ebooks"
@@ -561,7 +563,7 @@ def test_paged_library_and_catalog_bound_reads(isolated, monkeypatch):
             isolated.api.post(
                 f"/api/ebooks/{book_id}/import",
                 files={
-                    "file": ("book.epub", make_epub()),
+                    "file": ("book.epub", make_epub(marker=book_id)),
                 },
             ).status_code
             == 200
@@ -643,7 +645,7 @@ def test_upgrade_enables_recovery_for_an_existing_ebook_job(tmp_path):
 
     engine = create_engine(f"sqlite:///{tmp_path / 'old-ebooks.db'}")
     try:
-        assert upgrade_database(engine) == "0027_ebook_job_retries"
+        assert upgrade_database(engine) == "0028_ebook_file_metadata"
         command.downgrade(alembic_config(engine), "0026_ebooks")
         with engine.begin() as conn:
             conn.execute(
@@ -652,7 +654,7 @@ def test_upgrade_enables_recovery_for_an_existing_ebook_job(tmp_path):
                 VALUES ('OL123W', 'previous-tag', 'torrent', 'Synthetic release', 'fixture-id')
             """)
             )
-        assert upgrade_database(engine) == "0027_ebook_job_retries"
+        assert upgrade_database(engine) == "0028_ebook_file_metadata"
         with engine.connect() as conn:
             row = conn.execute(ebook_jobs.select()).mappings().one()
             assert row["client_id"] == "fixture-id" and row["token"] == "previous-tag"
@@ -761,3 +763,54 @@ def test_editions_preserve_valid_rows_with_optional_malformed_fields(isolated):
         assert reply.status_code == 200 and reply.json() == [
             {"id": EDITION, "title": "Valid edition", "isbn": ISBN, "publisher": "Example Press", "published": None},
         ]
+
+
+def _preview_upload(api, payload):
+    reply = api.post("/api/ebooks/files/preview", files={"file": ("sample.epub", payload)})
+    assert reply.status_code == 200, reply.text
+    return reply.json()
+
+
+def _commit_upload(api, payload, digest, **fields):
+    return api.post(
+        "/api/ebooks/files/import", files={"file": ("sample.epub", payload)}, data={"sha256": digest, **fields}
+    )
+
+
+def test_upload_adopts_without_provider_and_is_repeatable(isolated):
+    payload = make_epub()
+    preview = _preview_upload(isolated.api, payload)
+    assert preview["title"] == TITLE and preview["isbns"] == [ISBN] and preview["matches"] == []
+    assert not list(isolated.root.iterdir())
+    changed = _commit_upload(isolated.api, make_epub(title="Other"), preview["sha256"])
+    assert changed.status_code == 409 and not list(isolated.root.iterdir())
+    installed = _commit_upload(isolated.api, payload, preview["sha256"])
+    assert installed.status_code == 200, installed.text
+    book = installed.json()["book"]
+    assert book["id"].startswith("local-") and book["available"] and not book["wanted"]
+    assert book["edition"]["isbn"] == ISBN and book["language"] == "en"
+    assert (isolated.root / f"{book['id']}.epub").read_bytes() == payload
+    again = _commit_upload(isolated.api, payload, preview["sha256"])
+    assert again.json()["duplicate"] and again.json()["book"]["id"] == book["id"]
+    assert _preview_upload(isolated.api, payload)["exact_id"] == book["id"]
+    opds = isolated.reader.get("/opds/ebooks", auth=CREDENTIALS)
+    href = ElementTree.fromstring(opds.content).find(f"{ATOM}entry/{ATOM}link").get("href")
+    assert isolated.reader.get(href, auth=CREDENTIALS).content == payload
+
+
+def test_upload_matches_request_and_requires_review_for_different_file(isolated):
+    with responses.RequestsMock() as mock:
+        url = _request(isolated.api, mock)
+    payload = make_epub()
+    preview = _preview_upload(isolated.api, payload)
+    assert preview["suggested_id"] == BOOK
+    attached = _commit_upload(isolated.api, payload, preview["sha256"])
+    assert attached.status_code == 200 and attached.json()["book"]["id"] == BOOK
+    different = make_epub(isbn="9780143127741")
+    review = _preview_upload(isolated.api, different)
+    assert review["suggested_id"] is None and review["matches"][0]["id"] == BOOK
+    assert _commit_upload(isolated.api, different, review["sha256"]).status_code == 409
+    assert _commit_upload(isolated.api, different, review["sha256"], book_id=BOOK).status_code == 409
+    separated = _commit_upload(isolated.api, different, review["sha256"], separate="true")
+    assert separated.status_code == 200 and separated.json()["book"]["id"].startswith("local-")
+    assert isolated.api.get(url + "/file").content == payload

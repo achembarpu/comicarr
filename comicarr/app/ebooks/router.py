@@ -15,12 +15,12 @@ from contextlib import contextmanager
 from typing import Annotated
 
 import requests
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 from starlette.responses import FileResponse
 
 from comicarr.app.core.security import require_session
-from comicarr.app.ebooks import acquisition, epub, metadata, service
+from comicarr.app.ebooks import acquisition, epub, files, metadata, service
 
 router = APIRouter(prefix="/api/ebooks", tags=["ebooks"], dependencies=[Depends(require_session)])
 
@@ -51,7 +51,7 @@ class Grab(BaseModel):
 
 
 def _book(book_id):
-    book = service.get_book(book_id) if metadata.WORK_ID.fullmatch(book_id) else None
+    book = service.get_book(book_id) if metadata.BOOK_ID.fullmatch(book_id) else None
     if not book:
         raise HTTPException(404, "Ebook request not found.")
     return book
@@ -88,7 +88,7 @@ def get_settings():
 
 @router.put("/settings")
 def save_settings(payload: Settings):
-    return _provider(service.configure, payload.model_dump())
+    return _provider(service.configure, {**service.settings(), **payload.model_dump(exclude_none=True)})
 
 
 @router.get("/search")
@@ -135,7 +135,7 @@ def update_book(book_id: str, payload: BookFlags):
         if changes.get("wanted"):
             if service.library_file(book):
                 raise HTTPException(409, "This book already has an EPUB.")
-            changes.update(checked_at=None, imported_at=None)
+            changes.update(checked_at=None, imported_at=None, file_sha256=None)
         if changes:
             service.change(book_id, **changes)
         return service.detail(_book(book_id))
@@ -169,12 +169,41 @@ def clear_download(book_id: str):
         return service.detail(_book(book_id))
 
 
-@router.post("/{book_id}/import")
-def upload_epub(book_id: str, file: Annotated[UploadFile, File()]):
+def _accept_epub(file):
     if not file.filename or not re.search(r"\.epub$", file.filename, re.I):
         raise HTTPException(415, "Choose an EPUB file.")
     if file.size and file.size > epub.MAX_BYTES:
         raise HTTPException(413, "EPUB exceeds the size limit.")
+
+
+@router.post("/files/preview")
+def preview_epub(file: Annotated[UploadFile, File()]):
+    _accept_epub(file)
+    try:
+        return _provider(files.preview, file.file)
+    except OSError as e:
+        raise HTTPException(409, "Could not read the file or access the ebook library directory.") from e
+
+
+@router.post("/files/import")
+def import_epub(
+    file: Annotated[UploadFile, File()],
+    sha256: Annotated[str, Form(pattern=r"^[a-f0-9]{64}$")],
+    book_id: Annotated[str | None, Form(pattern=r"^(?:OL[0-9]+W|local-[a-f0-9]{26})$")] = None,
+    separate: Annotated[bool, Form()] = False,
+):
+    _accept_epub(file)
+    if book_id and separate:
+        raise HTTPException(422, "Choose an existing book or import as a separate book.")
+    try:
+        return _provider(files.adopt, file.file, sha256, target_id=book_id, separate=separate)
+    except OSError as e:
+        raise HTTPException(409, "Could not write to the ebook library directory.") from e
+
+
+@router.post("/{book_id}/import")
+def upload_epub(book_id: str, file: Annotated[UploadFile, File()]):
+    _accept_epub(file)
     try:
         return service.import_stream(_book(book_id), file.file)
     except service.BookBusy as e:

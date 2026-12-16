@@ -90,3 +90,48 @@ it("requests an ISBN edition, turns monitoring off, and imports an EPUB", async 
     (await screen.findByRole("link", { name: "EPUB" })).getAttribute("href"),
   ).toBe("/api/ebooks/OL123W/file");
 });
+
+it("reviews uploaded EPUBs then imports explicitly selected files", async () => {
+  const digest = "a".repeat(64);
+  server.use(
+    http.get("/api/ebooks", () =>
+      HttpResponse.json({ items: [], next_offset: null }),
+    ),
+    http.post("/api/ebooks/files/preview", async ({ request }) => {
+      expect((await request.formData()).get("file")).toMatchObject({
+        name: "fixture.epub",
+      });
+      return HttpResponse.json({
+        sha256: digest,
+        title: "From the file",
+        authors: ["Ada Example"],
+        isbns: [],
+        matches: [],
+        suggested_id: null,
+        exact_id: null,
+        language: "",
+      });
+    }),
+    http.post("/api/ebooks/files/import", async ({ request }) => {
+      const body = await request.formData();
+      expect(body.get("sha256")).toBe(digest);
+      expect(body.get("book_id")).toBeNull();
+      return HttpResponse.json({
+        duplicate: false,
+        book: { title: "From the file" },
+      });
+    }),
+  );
+  const user = userEvent.setup();
+  render(<EbooksPage />, { route: "/ebooks", useMemoryRouter: true });
+  await user.click(screen.getByRole("button", { name: "Import EPUB files" }));
+  await user.upload(
+    screen.getByLabelText("Choose up to 12 EPUB files to review"),
+    new File(["synthetic"], "fixture.epub", { type: "application/epub+zip" }),
+  );
+  expect(await screen.findByText("From the file")).toBeTruthy();
+  await user.click(
+    screen.getByRole("button", { name: "Import selected EPUBs" }),
+  );
+  expect(await screen.findByText("Imported")).toBeTruthy();
+});

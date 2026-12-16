@@ -1714,6 +1714,10 @@ msgstr "即将完成"
 msgid "Already handled. Refresh to update the list."
 msgstr "已处理。请刷新页面以更新列表。"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Already in library"
+msgstr ""
+
 #: src/components/discover/RecommendationCard.tsx
 #: src/components/search/SearchAddButton.tsx
 msgid "An error occurred while adding the series."
@@ -2463,6 +2467,10 @@ msgstr "分批对照你的索引器的新发布订阅源，检查待获取的积
 msgid "choose"
 msgstr "选择"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Choose 12 files or fewer per batch."
+msgstr ""
+
 #: src/lib/setupSteps.ts
 msgid "Choose a folder"
 msgstr "选择文件夹"
@@ -2518,6 +2526,10 @@ msgstr "请选择 JPEG、PNG 或 WebP 图片。"
 #: src/components/releases/ReleaseReviewSheet.tsx
 msgid "Choose one result for this issue. Nothing downloads until you confirm."
 msgstr "为这一期选择一个结果。确认之前不会下载任何东西。"
+
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Choose up to 12 EPUB files to review"
+msgstr ""
 
 #: src/components/settings/GeneralTab.tsx
 msgid "Choose which content sources to enable. At least one must be active."
@@ -3244,6 +3256,10 @@ msgstr "已覆盖"
 msgid "covers {coverage}"
 msgstr "覆盖 {coverage}"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Create a book from EPUB metadata"
+msgstr ""
+
 #: src/components/settings/SupportBundleSection.tsx
 msgid "Create a diagnostic archive to help troubleshoot Comicarr."
 msgstr "创建诊断归档，帮助排查 Comicarr 的问题。"
@@ -3894,6 +3910,7 @@ msgstr "更改服务器时请再次输入 SABnzbd API 密钥"
 msgid "Enter your 40-character Comic Vine API key"
 msgstr "输入你的 40 位 Comic Vine API 密钥"
 
+#: src/components/ebooks/ImportEpubs.tsx
 #: src/pages/EbooksPage.tsx
 msgid "EPUB"
 msgstr ""
@@ -4619,6 +4636,10 @@ msgstr "半开"
 msgid "Hardlink"
 msgstr "硬链接"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Has EPUB"
+msgstr ""
+
 #: src/lib/healthRows.ts
 msgid "Hasn't run yet"
 msgstr "尚未运行"
@@ -4785,6 +4806,7 @@ msgstr "图片"
 
 #: src/components/activity/attention/ImportManuallyDialog.tsx
 #: src/components/activity/timeline/attentionStage.ts
+#: src/components/ebooks/ImportEpubs.tsx
 #: src/components/layout/AppSidebar.tsx
 #: src/components/layout/CommandPalette.tsx
 #: src/pages/ImportPage.tsx
@@ -4814,6 +4836,10 @@ msgstr "导入目录"
 #: src/pages/ImportPage.tsx
 msgid "Import directory not configured"
 msgstr "未配置导入目录"
+
+#: src/pages/EbooksPage.tsx
+msgid "Import EPUB files"
+msgstr ""
 
 #: src/pages/ImportPage.tsx
 msgid "Import every Confident group as its suggested series"
@@ -4864,6 +4890,14 @@ msgstr "导入我的书库和设置。"
 msgid "Import Selected ({count})"
 msgstr "导入所选（{count}）"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Import selected EPUBs"
+msgstr ""
+
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Imported"
+msgstr ""
+
 #: src/components/import/LibraryScanSection.tsx
 msgid "Imported {imported} {type} series. The library has been refreshed."
 msgstr "已导入 {imported} 个{type}系列。书库已刷新。"
@@ -4891,6 +4925,10 @@ msgstr "正在导入 {label}"
 #: src/components/activity/attention/ImportManuallyDialog.tsx
 msgid "Importing {label} from {source}."
 msgstr "正在从 {source} 导入 {label}。"
+
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Importing selected EPUBs…"
+msgstr ""
 
 #: src/components/activity/attention/ImportManuallyDialog.tsx
 msgid "Importing this issue from {source}."
@@ -5176,6 +5214,10 @@ msgstr "jpeg · png · webp · 10 MB"
 msgid "just now"
 msgstr "刚刚"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Keep as a separate book"
+msgstr ""
+
 #: src/pages/LoginPage.tsx
 msgid "Keep me signed in"
 msgstr "保持登录"
@@ -5332,6 +5374,10 @@ msgstr "书库文件夹 {number}"
 #: src/components/settings/MediaManagementTab.tsx
 msgid "Library folders"
 msgstr "书库文件夹"
+
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Library match"
+msgstr ""
 
 #: src/lib/healthRows.ts
 msgid "Library refresh"
@@ -7417,6 +7463,10 @@ msgstr "了解 {name}"
 msgid "read-only"
 msgstr "只读"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Reading EPUB metadata…"
+msgstr ""
+
 #: src/pages/StoryArcDetailPage.tsx
 msgid "Reading order"
 msgstr "阅读顺序"
@@ -7931,6 +7981,10 @@ msgstr "重试后处理"
 msgid "Retry post-processing {label}"
 msgstr "重试 {label} 的后处理"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Retry preview"
+msgstr ""
+
 #: src/components/releases/MyReleasesView.tsx
 #: src/pages/SeriesDetailPage.tsx
 msgid "Retry queue handoff"
@@ -7979,6 +8033,10 @@ msgstr "审核抓取"
 #: src/lib/importUtils.ts
 msgid "Review group"
 msgstr "审核分组"
+
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Review match"
+msgstr ""
 
 #: src/pages/SeriesDetailPage.tsx
 msgid "Review missing"
@@ -8730,6 +8788,10 @@ msgstr "请查看该版本的发布页面了解其说明和安装包。"
 #: src/components/series/SeriesTable.tsx
 msgid "Select {ComicName}"
 msgstr "选择 {ComicName}"
+
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Select {fileName}"
+msgstr ""
 
 #: src/pages/AttentionPage.tsx
 msgid "Select {issue_label}"

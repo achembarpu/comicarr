@@ -12,6 +12,7 @@
 
 import re
 import zlib
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree
@@ -44,6 +45,32 @@ def _safe_name(name):
         and "\\" not in name
         and all(part not in ("", ".", "..") for part in name.rstrip("/").split("/"))
     )
+
+
+@dataclass(frozen=True)
+class BookMetadata:
+    title: str
+    authors: list[str]
+    isbns: set[str]
+    identifiers: list[str]
+    description: str
+    language: str
+    publisher: str
+    published: str
+    cover: str | None
+
+
+def _text(node, field, limit):
+    child = node.find(DC + field)
+    return "".join(child.itertext()).strip()[:limit] if child is not None else ""
+
+
+def _package_member(package_path, href):
+    url = urlsplit(href)
+    member = unquote(url.path)
+    if url.scheme or url.netloc or not _safe_name(member):
+        return None
+    return str(PurePosixPath(package_path).parent / member)
 
 
 def inspect(path, *, full=True):
@@ -97,16 +124,45 @@ def inspect(path, *, full=True):
             meta = package.find(OPF + "metadata")
             if meta is None:
                 raise ValueError("EPUB metadata is missing.")
-            title = meta.findtext(DC + "title", "").strip()
-            authors = [(node.text or "").strip() for node in meta.findall(DC + "creator")]
+            title = _text(meta, "title", 500)
+            authors = [(node.text or "").strip()[:250] for node in meta.findall(DC + "creator")[:32]]
+            identifiers = list(
+                dict.fromkeys(
+                    (node.text or "").strip()[:250]
+                    for node in meta.findall(DC + "identifier")[:32]
+                    if (node.text or "").strip()
+                )
+            )
             isbns = {
                 isbn
-                for node in meta.findall(DC + "identifier")
-                if (isbn := isbn13(re.sub(r"^(urn:)?isbn:", "", node.text or "", flags=re.I).strip()))
+                for value in identifiers
+                if (isbn := isbn13(re.sub(r"^(urn:)?isbn:", "", value, flags=re.I).strip()))
             }
             if not words(title):
                 raise ValueError("EPUB title is missing.")
-            return title, authors, isbns
+            cover_id = next(
+                (node.get("content") for node in meta.findall(OPF + "meta") if node.get("name") == "cover"), None
+            )
+            cover_item = next(
+                (node for node in manifest.values() if "cover-image" in node.get("properties", "").split()),
+                manifest.get(cover_id),
+            )
+            cover = None
+            if cover_item is not None:
+                cover = _package_member(package_path, cover_item.get("href", ""))
+                if cover not in archive.namelist():
+                    cover = None
+            return BookMetadata(
+                title,
+                [author for author in authors if author],
+                isbns,
+                identifiers,
+                _text(meta, "description", 10000),
+                _text(meta, "language", 64),
+                _text(meta, "publisher", 500),
+                _text(meta, "date", 100),
+                cover,
+            )
     except (
         BadZipFile,
         ElementTree.ParseError,
@@ -121,18 +177,23 @@ def inspect(path, *, full=True):
 
 
 def verify_identity(path, book, edition, *, full=True):
-    title, authors, isbns = inspect(path, full=full)
+    info = inspect(path, full=full)
+    match_identity(info, book, edition)
+    return info
+
+
+def match_identity(info, book, edition):
     expected = edition["isbn"] if edition else None
-    if expected and isbns:
-        if expected in isbns:
+    if expected and info.isbns:
+        if expected in info.isbns:
             return
         raise ValueError("EPUB ISBN differs from the selected edition.")
     titles = {tuple(words(book["title"]))}
     if edition:
         titles.add(tuple(words(edition["title"])))
-    if tuple(words(title)) in titles and any(
+    if tuple(words(info.title)) in titles and any(
         sorted(words(author)) == sorted(words(candidate))
-        for author in authors
+        for author in info.authors
         if words(author)
         for candidate in book["authors"]
     ):

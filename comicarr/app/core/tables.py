@@ -1206,6 +1206,13 @@ ebooks = Table(
     Column("checked_at", String(32)),
     Column("imported_at", String(32)),
     Column("message", Text),
+    Column("file_sha256", String(64)),
+    Column("identity_key", String(64)),
+    Column("description", Text),
+    Column("language", String(64)),
+    Column("identifiers", Text),
+    Index("ebooks_file_sha256", "file_sha256", unique=True),
+    Index("ebooks_identity_key", "identity_key"),
 )
 
 ebook_editions = Table(

@@ -94,9 +94,9 @@ def _build_legacy_fixture(engine):
 
 def test_fresh_database_uses_application_runner_and_is_idempotent(engine):
 
-    assert upgrade_database(engine) == "0027_ebook_job_retries"
-    assert upgrade_database(engine) == "0027_ebook_job_retries"
-    assert current_revision(engine) == "0027_ebook_job_retries"
+    assert upgrade_database(engine) == "0028_ebook_file_metadata"
+    assert upgrade_database(engine) == "0028_ebook_file_metadata"
+    assert current_revision(engine) == "0028_ebook_file_metadata"
     assert set(metadata.tables).issubset(set(inspect(engine).get_table_names()))
 
 
@@ -161,9 +161,9 @@ def test_minimally_shaped_database_cannot_spoof_a_known_revision(engine):
 def test_legacy_adoption_preserves_data_and_is_idempotent_across_dialects(engine):
     _build_legacy_fixture(engine)
 
-    assert upgrade_database(engine) == "0027_ebook_job_retries"
-    assert upgrade_database(engine) == "0027_ebook_job_retries"
-    assert current_revision(engine) == "0027_ebook_job_retries"
+    assert upgrade_database(engine) == "0028_ebook_file_metadata"
+    assert upgrade_database(engine) == "0028_ebook_file_metadata"
+    assert current_revision(engine) == "0028_ebook_file_metadata"
 
     table_names = set(inspect(engine).get_table_names())
     assert "readinglist" not in table_names

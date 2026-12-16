@@ -17,6 +17,7 @@ import unicodedata
 import requests
 
 BASE = "https://openlibrary.org"
+BOOK_ID = re.compile(r"(?:OL[0-9]+W|local-[a-f0-9]{26})")
 WORK_ID = re.compile(r"OL[0-9]+W")
 EDITION_ID = re.compile(r"OL[0-9]+M")
 

@@ -1714,6 +1714,10 @@ msgstr "اقتربنا من الانتهاء"
 msgid "Already handled. Refresh to update the list."
 msgstr "تمت المعالجة بالفعل. حدّث الصفحة لتحديث القائمة."
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Already in library"
+msgstr ""
+
 #: src/components/discover/RecommendationCard.tsx
 #: src/components/search/SearchAddButton.tsx
 msgid "An error occurred while adding the series."
@@ -2463,6 +2467,10 @@ msgstr "يفحص متأخرات الأعداد المطلوبة مقابل خل�
 msgid "choose"
 msgstr "اختر"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Choose 12 files or fewer per batch."
+msgstr ""
+
 #: src/lib/setupSteps.ts
 msgid "Choose a folder"
 msgstr "اختر مجلدًا"
@@ -2518,6 +2526,10 @@ msgstr "اختر صور JPEG أو PNG أو WebP."
 #: src/components/releases/ReleaseReviewSheet.tsx
 msgid "Choose one result for this issue. Nothing downloads until you confirm."
 msgstr "اختر نتيجة واحدة لهذا العدد. لن يُنزَّل شيء حتى تؤكد."
+
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Choose up to 12 EPUB files to review"
+msgstr ""
 
 #: src/components/settings/GeneralTab.tsx
 msgid "Choose which content sources to enable. At least one must be active."
@@ -3244,6 +3256,10 @@ msgstr "مغطى"
 msgid "covers {coverage}"
 msgstr "يغطي {coverage}"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Create a book from EPUB metadata"
+msgstr ""
+
 #: src/components/settings/SupportBundleSection.tsx
 msgid "Create a diagnostic archive to help troubleshoot Comicarr."
 msgstr "أنشئ أرشيفًا تشخيصيًا للمساعدة في استكشاف أخطاء Comicarr."
@@ -3894,6 +3910,7 @@ msgstr "أدخل مفتاح SABnzbd API مرة أخرى عند تغيير الخ
 msgid "Enter your 40-character Comic Vine API key"
 msgstr "أدخل مفتاح Comic Vine API المكوّن من 40 حرفًا"
 
+#: src/components/ebooks/ImportEpubs.tsx
 #: src/pages/EbooksPage.tsx
 msgid "EPUB"
 msgstr ""
@@ -4619,6 +4636,10 @@ msgstr "نصف مفتوح"
 msgid "Hardlink"
 msgstr "رابط صلب"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Has EPUB"
+msgstr ""
+
 #: src/lib/healthRows.ts
 msgid "Hasn't run yet"
 msgstr "لم يعمل بعد"
@@ -4785,6 +4806,7 @@ msgstr "صورة"
 
 #: src/components/activity/attention/ImportManuallyDialog.tsx
 #: src/components/activity/timeline/attentionStage.ts
+#: src/components/ebooks/ImportEpubs.tsx
 #: src/components/layout/AppSidebar.tsx
 #: src/components/layout/CommandPalette.tsx
 #: src/pages/ImportPage.tsx
@@ -4814,6 +4836,10 @@ msgstr "مجلد الاستيراد"
 #: src/pages/ImportPage.tsx
 msgid "Import directory not configured"
 msgstr "مجلد الاستيراد غير مُعد"
+
+#: src/pages/EbooksPage.tsx
+msgid "Import EPUB files"
+msgstr ""
 
 #: src/pages/ImportPage.tsx
 msgid "Import every Confident group as its suggested series"
@@ -4864,6 +4890,14 @@ msgstr "استيراد مكتبتي وإعداداتي."
 msgid "Import Selected ({count})"
 msgstr "استيراد المحدد ({count})"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Import selected EPUBs"
+msgstr ""
+
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Imported"
+msgstr ""
+
 #: src/components/import/LibraryScanSection.tsx
 msgid "Imported {imported} {type} series. The library has been refreshed."
 msgstr "تم استيراد {imported} سلسلة {type}. تم تحديث المكتبة."
@@ -4891,6 +4925,10 @@ msgstr "جارٍ استيراد {label}"
 #: src/components/activity/attention/ImportManuallyDialog.tsx
 msgid "Importing {label} from {source}."
 msgstr "جارٍ استيراد {label} من {source}."
+
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Importing selected EPUBs…"
+msgstr ""
 
 #: src/components/activity/attention/ImportManuallyDialog.tsx
 msgid "Importing this issue from {source}."
@@ -5176,6 +5214,10 @@ msgstr "jpeg · png · webp · 10 م.ب"
 msgid "just now"
 msgstr "الآن"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Keep as a separate book"
+msgstr ""
+
 #: src/pages/LoginPage.tsx
 msgid "Keep me signed in"
 msgstr "إبقائي متصلًا"
@@ -5332,6 +5374,10 @@ msgstr "مجلد المكتبة {number}"
 #: src/components/settings/MediaManagementTab.tsx
 msgid "Library folders"
 msgstr "مجلدات المكتبة"
+
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Library match"
+msgstr ""
 
 #: src/lib/healthRows.ts
 msgid "Library refresh"
@@ -7417,6 +7463,10 @@ msgstr "اقرأ عن {name}"
 msgid "read-only"
 msgstr "للقراءة فقط"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Reading EPUB metadata…"
+msgstr ""
+
 #: src/pages/StoryArcDetailPage.tsx
 msgid "Reading order"
 msgstr "ترتيب القراءة"
@@ -7931,6 +7981,10 @@ msgstr "إعادة محاولة المعالجة اللاحقة"
 msgid "Retry post-processing {label}"
 msgstr "إعادة محاولة المعالجة اللاحقة لـ {label}"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Retry preview"
+msgstr ""
+
 #: src/components/releases/MyReleasesView.tsx
 #: src/pages/SeriesDetailPage.tsx
 msgid "Retry queue handoff"
@@ -7979,6 +8033,10 @@ msgstr "مراجعة الالتقاط"
 #: src/lib/importUtils.ts
 msgid "Review group"
 msgstr "مراجعة المجموعة"
+
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Review match"
+msgstr ""
 
 #: src/pages/SeriesDetailPage.tsx
 msgid "Review missing"
@@ -8730,6 +8788,10 @@ msgstr "راجع صفحة الإصدار لملاحظات تلك النسخة و
 #: src/components/series/SeriesTable.tsx
 msgid "Select {ComicName}"
 msgstr "تحديد {ComicName}"
+
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Select {fileName}"
+msgstr ""
 
 #: src/pages/AttentionPage.tsx
 msgid "Select {issue_label}"
