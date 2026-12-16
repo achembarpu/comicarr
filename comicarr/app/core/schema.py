@@ -68,6 +68,7 @@ _REVISION_INTRODUCED_TABLES = {
     "0026_ebooks": frozenset({"ebooks", "ebook_editions", "ebook_jobs", "ebook_settings"}),
     "0027_ebook_job_retries": frozenset(),
     "0028_ebook_file_metadata": frozenset(),
+    "0029_ebook_management": frozenset({"ebook_covers"}),
 }
 _READINGLIST_TO_STORYARCS_COLUMNS = (
     "StoryArcID",

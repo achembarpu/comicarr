@@ -34,6 +34,7 @@ from sqlalchemy import (
     Float,
     Index,
     Integer,
+    LargeBinary,
     MetaData,
     Numeric,
     String,
@@ -1190,6 +1191,7 @@ ebook_settings = Table(
     Column("root", Text, nullable=False),
     Column("download_root", Text, nullable=False),
     Column("categories", String(128), nullable=False),
+    Column("descriptor_hosts", Text),
     Column("torrent_first", Integer, nullable=False),
     Column("usenet", Integer, nullable=False),
     Column("automatic", Integer, nullable=False),
@@ -1226,6 +1228,14 @@ ebook_editions = Table(
     Column("published", Text),
 )
 
+ebook_covers = Table(
+    "ebook_covers",
+    metadata,
+    Column("book_id", String(32), primary_key=True),
+    Column("jpeg", LargeBinary, nullable=False),
+    Column("custom", Integer, nullable=False),
+)
+
 ebook_jobs = Table(
     "ebook_jobs",
     metadata,
@@ -1245,6 +1255,7 @@ TABLE_MAP = {
     "ebooks": ebooks,
     "ebook_editions": ebook_editions,
     "ebook_jobs": ebook_jobs,
+    "ebook_covers": ebook_covers,
     "comics": comics,
     "issues": issues,
     "annuals": annuals,

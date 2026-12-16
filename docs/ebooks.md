@@ -135,3 +135,36 @@ new file before importing. The workflow accepts ordinary EPUB uploads and
 keeps the original files untouched. A previous library does not need to be
 mounted in Comicarr. Compare the downloaded EPUBs against the originals
 before retiring that library.
+
+## Maintain the library
+
+Use **Find ebooks → Create a local request** when a title is missing from Open
+Library. A title, author and optional ISBN are enough to track it. Use
+**Manage → Edit metadata** to correct its catalogue title, authors, language,
+description or edition. These edits preserve the original EPUB bytes.
+
+Comicarr takes its cover from the EPUB when one is present. Use
+**Replace cover** to upload artwork or **Restore embedded cover** to clear
+the replacement and read the artwork from the EPUB again. OPDS clients can
+browse the same covers and search the ebook catalogue by title, author or
+identifier.
+
+**Remove book** clears its catalogue entry and preserves any managed EPUB
+under `.removed/` in the ebook library. The recovery path appears after the
+operation. To restore it, select a copy of that EPUB with **Import EPUB files**.
+Finish or clear any active download before removing or editing a book.
+
+## Trusted descriptor hosts
+
+Prowlarr requires direct descriptor delivery for Usenet indexers that support
+its Redirect option. In **Ebook settings**, set **Trusted descriptor hosts**
+(`descriptor_hosts` in the API) to the exact comma-separated HTTPS hostnames
+used to serve those NZBs or torrent descriptors. Use names only, with no
+scheme, port, wildcard, or API key. Comicarr checks that a trusted name
+resolves to public IP addresses, connects to a checked address using the
+original TLS hostname, and fetches at most 5 MiB. It sends no Comicarr or
+Prowlarr authentication headers to the provider and rejects further HTTP
+redirects from the provider. Allow outbound HTTPS to the listed hosts if
+Comicarr runs behind an egress policy.
+
+[Prowlarr indexer validation](https://github.com/Prowlarr/Prowlarr/blob/develop/src/Prowlarr.Api.V1/Indexers/IndexerController.cs) · [Servarr indexer settings](https://wiki.servarr.com/prowlarr/indexers)

@@ -2003,6 +2003,14 @@ msgstr "Atención despejada"
 msgid "Authenticate with your Comicarr API key (Sources and keys), sent as <0>{BEARER_HEADER}</0> or <1>{API_KEY_HEADER}</1>."
 msgstr "Autentícate con tu clave de API de Comicarr (Fuentes y claves), enviada como <0>{BEARER_HEADER}</0> o <1>{API_KEY_HEADER}</1>."
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Author"
+msgstr ""
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Authors, one per line"
+msgstr ""
+
 #: src/pages/SeriesDetailPage.tsx
 msgid "Auto"
 msgstr "Auto"
@@ -2232,6 +2240,7 @@ msgstr "No se puede buscar"
 
 #: src/components/activity/attention/ImportManuallyDialog.tsx
 #: src/components/activity/attention/StopWantingDialog.tsx
+#: src/components/ebooks/BookManagement.tsx
 #: src/components/import/MatchModal.tsx
 #: src/components/onboarding/OnboardingDialog.tsx
 #: src/components/releases/MangaAddDialog.tsx
@@ -2773,6 +2782,10 @@ msgstr "Comicarr se está ejecutando en <0>{running} ({runningName})</0> tras gu
 msgid "Comicarr is running at <0>{running} ({runningName})</0>. On the next restart it returns to <1>{restart} ({restartName})</1> from {source}. The dial below edits <2>LOG_LEVEL</2> in the config file, which that source outranks — remove it to make this page's value stick."
 msgstr "Comicarr se está ejecutando en <0>{running} ({runningName})</0>. En el próximo reinicio volverá a <1>{restart} ({restartName})</1> desde {source}. El control de abajo edita <2>LOG_LEVEL</2> en el archivo de configuración, que esa fuente anula: quítala para que el valor de esta página se mantenga."
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Comicarr keeps a recovery copy of the EPUB in the removed-books folder."
+msgstr ""
+
 #: src/components/onboarding/OnboardingDialog.tsx
 msgid "Comicarr onboarding"
 msgstr "Configuración inicial de Comicarr"
@@ -3244,6 +3257,10 @@ msgstr "Portada"
 msgid "Cover B, 2nd printing…"
 msgstr "Portada B, 2.ª impresión…"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Cover updated"
+msgstr ""
+
 #: src/components/settings/InterfaceTab.tsx
 msgid "Cover wall on sign-in"
 msgstr "Muro de portadas en el inicio de sesión"
@@ -3263,6 +3280,10 @@ msgstr ""
 #: src/components/settings/SupportBundleSection.tsx
 msgid "Create a diagnostic archive to help troubleshoot Comicarr."
 msgstr "Crea un archivo de diagnóstico para ayudar a resolver problemas de Comicarr."
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Create a local request"
+msgstr ""
 
 #: src/components/settings/AcquisitionHealthTab.tsx
 msgid "Create a read-only series preview first. The one-time token and immutable fingerprint are held only in this browser session and never displayed."
@@ -3423,6 +3444,10 @@ msgstr "Deluge"
 #: src/components/activity/health/HealthView.tsx
 msgid "Deprecated features in use"
 msgstr "Funciones obsoletas en uso"
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Description"
+msgstr ""
 
 #: src/components/import/LibraryScanResults.tsx
 msgid "Deselect All"
@@ -3704,6 +3729,18 @@ msgstr "Los archivos anteriores se siguen leyendo desde {folders}."
 msgid "Ebook library directory"
 msgstr ""
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Ebook metadata saved"
+msgstr ""
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Ebook removed"
+msgstr ""
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Ebook requested"
+msgstr ""
+
 #: src/pages/EbooksPage.tsx
 msgid "Ebook settings"
 msgstr ""
@@ -3744,6 +3781,10 @@ msgstr "Editar ejemplar"
 msgid "Edit issue numbers"
 msgstr "Editar números"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Edit metadata"
+msgstr ""
+
 #: src/components/series/MangaVolumes.tsx
 msgid "Edit range"
 msgstr "Editar rango"
@@ -3756,9 +3797,17 @@ msgstr "Editar los capítulos del volumen {number}"
 msgid "Edition for {title}"
 msgstr ""
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Edition title"
+msgstr ""
+
 #: src/components/settings/NotificationsTab.tsx
 msgid "Email"
 msgstr "Correo electrónico"
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Embedded identifiers"
+msgstr ""
 
 #: src/components/settings/NotificationsTab.tsx
 msgid "Enable Boxcar"
@@ -5117,6 +5166,10 @@ msgstr "Notificaciones push de iOS mediante Prowl"
 msgid "IP address the server listens on"
 msgstr "Dirección IP en la que escucha el servidor"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "ISBN"
+msgstr ""
+
 #: src/components/queue/upcomingColumns.tsx
 #: src/components/queue/wantedColumns.tsx
 #: src/components/releases/IndustryReleasesView.tsx
@@ -5240,6 +5293,7 @@ msgstr "Tipo"
 msgid "Label"
 msgstr "Etiqueta"
 
+#: src/components/ebooks/BookManagement.tsx
 #: src/components/layout/AppSidebar.tsx
 msgid "Language"
 msgstr "Idioma"
@@ -7362,10 +7416,15 @@ msgstr "URL de Prowlarr"
 msgid "Prowlarr, a Newznab or Torznab indexer, or GetComics."
 msgstr "Prowlarr, un indexador Newznab o Torznab, o GetComics."
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Publication date"
+msgstr ""
+
 #: src/components/series/SeriesTable.tsx
 msgid "publisher"
 msgstr "editorial"
 
+#: src/components/ebooks/BookManagement.tsx
 #: src/components/queue/upcomingColumns.tsx
 #: src/components/releases/IndustryReleasesView.tsx
 msgid "Publisher"
@@ -7544,6 +7603,10 @@ msgstr "la descarga recuperada tiene un comando de posprocesado incorrecto"
 #: src/components/ErrorBoundary.tsx
 msgid "RECOVERY"
 msgstr "RECUPERACIÓN"
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Recovery copy saved at {archive}."
+msgstr ""
 
 #: src/components/settings/AcquisitionHealthTab.tsx
 #: src/components/settings/LogsTab.tsx
@@ -7749,6 +7812,10 @@ msgstr "Quitar"
 msgid "Remove {name}"
 msgstr "Quitar {name}"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Remove book"
+msgstr ""
+
 #: src/components/settings/DownloadClientsTab.tsx
 msgid "Remove folder {number}"
 msgstr "Quitar carpeta {number}"
@@ -7760,6 +7827,10 @@ msgstr "Quitar del arco"
 #: src/components/settings/SearchProviderEditor.tsx
 msgid "Remove indexer {index}"
 msgstr "Quitar indexador {index}"
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Remove this ebook?"
+msgstr ""
 
 #: src/components/settings/SearchProviderEditor.tsx
 msgid "Remove Torznab indexer {index}"
@@ -7830,10 +7901,15 @@ msgstr "Reparación revertida"
 msgid "Repair started; its durable state is being refreshed."
 msgstr "Reparación iniciada; se está actualizando su estado persistente."
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Replace cover"
+msgstr ""
+
 #: src/components/settings/MediaManagementTab.tsx
 msgid "Replace spaces with underscores"
 msgstr "Sustituir los espacios por guiones bajos"
 
+#: src/components/ebooks/BookManagement.tsx
 #: src/pages/EbooksPage.tsx
 msgid "Request ebook"
 msgstr ""
@@ -7926,6 +8002,10 @@ msgstr "Reinicia el proceso de Comicarr después del checkout."
 #: src/pages/LoginPage.tsx
 msgid "Restarting server…"
 msgstr "Reiniciando el servidor…"
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Restore embedded cover"
+msgstr ""
 
 #: src/components/activity/health/HealthView.tsx
 msgid "Result"
@@ -8215,6 +8295,10 @@ msgstr "Guardar carpeta"
 #: src/components/settings/SearchProviderEditor.tsx
 msgid "Save indexers"
 msgstr "Guardar indexadores"
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Save metadata"
+msgstr ""
 
 #: src/components/settings/ProviderOrderSettings.tsx
 msgid "Save order"
@@ -9853,6 +9937,10 @@ msgstr "Esta vista previa ya está congelada en el manifiesto de abajo."
 msgid "This release comes from MangaUpdates, so Comicarr looks for the same series in your manga provider. Pick the match to add."
 msgstr "Este lanzamiento viene de MangaUpdates, así que Comicarr busca la misma serie en tu proveedor de manga. Elige la coincidencia que quieres añadir."
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "This removes the request from your ebook library."
+msgstr ""
+
 #: src/components/settings/AcquisitionHealthTab.tsx
 msgid "This repair owns the fence; wait for durable progress before another action."
 msgstr "Esta reparación tiene el bloqueo; espera a que haya progreso persistente antes de otra acción."
@@ -9946,6 +10034,7 @@ msgstr "Tiempo de espera (segundos)"
 msgid "title"
 msgstr "título"
 
+#: src/components/ebooks/BookManagement.tsx
 #: src/components/releases/IndustryReleasesView.tsx
 msgid "Title"
 msgstr "Título"
@@ -10059,6 +10148,10 @@ msgstr "Predeterminado de Transmission"
 #: src/components/settings/LogsTab.tsx
 msgid "Truncated: newest whole records only (up to {limit} records / 8 MiB)"
 msgstr "Recortado: solo los registros completos más recientes (hasta {limit} registros / 8 MiB)"
+
+#: src/pages/EbooksPage.tsx
+msgid "Trusted descriptor hosts"
+msgstr ""
 
 #: src/components/activity/timeline/TimelineView.tsx
 #: src/pages/ActivityPage.tsx

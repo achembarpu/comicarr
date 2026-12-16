@@ -135,3 +135,59 @@ it("reviews uploaded EPUBs then imports explicitly selected files", async () => 
   );
   expect(await screen.findByText("Imported")).toBeTruthy();
 });
+
+it("edits a book’s catalogue metadata and confirms recovery-copy removal", async () => {
+  const book = {
+    id: "local-abcdefabcdefabcdefabcdefab",
+    title: "Glass Compass",
+    authors: ["Ada Example"],
+    edition: null,
+    monitored: false,
+    wanted: false,
+    available: true,
+    download: null,
+    message: null,
+  };
+  let removed = false;
+  server.use(
+    http.get("/api/ebooks", () =>
+      HttpResponse.json({ items: removed ? [] : [book], next_offset: null }),
+    ),
+    http.put("/api/ebooks/:id/metadata", async ({ request }) => {
+      const changes = (await request.json()) as {
+        title: string;
+        authors: string[];
+      };
+      expect(changes.authors).toEqual(["Ada Example"]);
+      book.title = changes.title;
+      return HttpResponse.json(book);
+    }),
+    http.delete("/api/ebooks/:id", () => {
+      removed = true;
+      return HttpResponse.json({
+        removed: true,
+        archive: ".removed/fixture.epub",
+      });
+    }),
+  );
+  const user = userEvent.setup();
+  render(<EbooksPage />, { route: "/ebooks", useMemoryRouter: true });
+  await user.click(await screen.findByRole("button", { name: "Manage" }));
+  await user.click(screen.getByRole("button", { name: "Edit metadata" }));
+  const title = screen.getByRole("textbox", { name: "Title", exact: true });
+  await user.clear(title);
+  await user.type(title, "Revised compass");
+  await user.click(screen.getByRole("button", { name: "Save metadata" }));
+  expect(
+    await screen.findByRole("heading", { name: "Revised compass" }),
+  ).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Remove book" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog.textContent).toContain("recovery copy");
+  const button = Array.from(dialog.querySelectorAll("button")).find(
+    (item) => item.textContent === "Remove book",
+  );
+  if (!button) throw new Error("Missing remove confirmation");
+  await user.click(button);
+  expect(await screen.findByText("Ebook removed")).toBeTruthy();
+});

@@ -23,6 +23,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import pytest
 import responses
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import create_engine, event, update
 
 from comicarr.app.core import db, runtime
@@ -45,7 +46,9 @@ ATOM = "{http://www.w3.org/2005/Atom}"
 CREDENTIALS = ("reader", "fixture-password")
 
 
-def make_epub(*, title="The &amp; Glass Compass", isbn=ISBN, malicious_name=None, external=False, marker=None):
+def make_epub(
+    *, title="The &amp; Glass Compass", isbn=ISBN, malicious_name=None, external=False, marker=None, cover_png=None
+):
     data = io.BytesIO()
     with ZipFile(data, "w") as archive:
         archive.writestr("mimetype", "application/epub+zip")
@@ -58,6 +61,11 @@ def make_epub(*, title="The &amp; Glass Compass", isbn=ISBN, malicious_name=None
             compress_type=ZIP_DEFLATED,
         )
         href = "https://example.invalid/chapter.xhtml" if external else "chapter.xhtml"
+        cover = (
+            '<item id="cover" href="cover.png" media-type="image/png" properties="cover-image"/>' if cover_png else ""
+        )
+        if cover_png:
+            archive.writestr("Book/cover.png", cover_png)
         archive.writestr(
             "Book/package.opf",
             f"""
@@ -70,6 +78,7 @@ def make_epub(*, title="The &amp; Glass Compass", isbn=ISBN, malicious_name=None
               <manifest>
                 <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
                 <item id="chapter" href="{href}" media-type="application/xhtml+xml"/>
+                {cover}
               </manifest>
               <spine><itemref idref="chapter"/></spine>
             </package>""",
@@ -100,7 +109,7 @@ def make_epub(*, title="The &amp; Glass Compass", isbn=ISBN, malicious_name=None
 @pytest.fixture
 def isolated(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path / 'fixture.db'}")
-    assert upgrade_database(engine) == "0028_ebook_file_metadata"
+    assert upgrade_database(engine) == "0029_ebook_management"
     monkeypatch.setattr(db, "get_engine", lambda: engine)
     monkeypatch.setattr(series_service, "_havetotals_cache", None)
     root = tmp_path / "ebooks"
@@ -645,7 +654,7 @@ def test_upgrade_enables_recovery_for_an_existing_ebook_job(tmp_path):
 
     engine = create_engine(f"sqlite:///{tmp_path / 'old-ebooks.db'}")
     try:
-        assert upgrade_database(engine) == "0028_ebook_file_metadata"
+        assert upgrade_database(engine) == "0029_ebook_management"
         command.downgrade(alembic_config(engine), "0026_ebooks")
         with engine.begin() as conn:
             conn.execute(
@@ -654,7 +663,7 @@ def test_upgrade_enables_recovery_for_an_existing_ebook_job(tmp_path):
                 VALUES ('OL123W', 'previous-tag', 'torrent', 'Synthetic release', 'fixture-id')
             """)
             )
-        assert upgrade_database(engine) == "0028_ebook_file_metadata"
+        assert upgrade_database(engine) == "0029_ebook_management"
         with engine.connect() as conn:
             row = conn.execute(ebook_jobs.select()).mappings().one()
             assert row["client_id"] == "fixture-id" and row["token"] == "previous-tag"
@@ -814,3 +823,149 @@ def test_upload_matches_request_and_requires_review_for_different_file(isolated)
     separated = _commit_upload(isolated.api, different, review["sha256"], separate="true")
     assert separated.status_code == 200 and separated.json()["book"]["id"].startswith("local-")
     assert isolated.api.get(url + "/file").content == payload
+
+
+def _png(color):
+    data = io.BytesIO()
+    Image.new("RGB", (40, 60), color).save(data, "PNG")
+    return data.getvalue()
+
+
+def test_local_request_metadata_covers_opds_search_and_recoverable_removal(isolated):
+    response = isolated.api.post(
+        "/api/ebooks/local",
+        json={
+            "title": TITLE,
+            "authors": [AUTHOR],
+            "isbn": ISBN,
+        },
+    )
+    assert response.status_code == 201 and response.json()["wanted"], response.text
+    book_id = response.json()["id"]
+    url = f"/api/ebooks/{book_id}"
+    payload = make_epub(cover_png=_png("red"))
+    review = _preview_upload(isolated.api, payload)
+    assert review["suggested_id"] == book_id
+    installed = _commit_upload(isolated.api, payload, review["sha256"])
+    assert installed.json()["book"]["has_cover"]
+    cover_url = url + "/cover"
+    original = isolated.api.get(cover_url)
+    assert original.headers["Content-Type"] == "image/jpeg"
+    assert isolated.api.put(cover_url, files={"file": ("bad.png", b"not an image")}).status_code == 409
+    updated = isolated.api.put(cover_url, files={"file": ("blue.png", _png("blue"))})
+    assert updated.json()["has_custom_cover"] and isolated.api.get(cover_url).content != original.content
+    assert not isolated.api.delete(cover_url).json()["has_custom_cover"]
+    assert isolated.api.get(cover_url).content == original.content
+    result = isolated.api.put(
+        url + "/metadata",
+        json={
+            "title": "Compass, revised catalogue title",
+            "authors": [AUTHOR],
+            "isbn": ISBN,
+            "language": "en",
+            "description": "Edited catalogue notes.",
+            "publisher": "Example Press",
+        },
+    )
+    assert result.status_code == 200 and result.json()["description"] == "Edited catalogue notes.", result.text
+    assert isolated.api.get(url + "/file").content == payload
+    feed = ElementTree.fromstring(isolated.reader.get("/opds/ebooks", auth=CREDENTIALS).content)
+    search_url = feed.find(f"{ATOM}link[@rel='search']").get("href")
+    descriptor = isolated.reader.get(search_url, auth=CREDENTIALS)
+    assert isolated.reader.get(search_url).status_code == 401
+    namespace = "{http://a9.com/-/spec/opensearch/1.1/}"
+    template = ElementTree.fromstring(descriptor.content).find(namespace + "Url").get("template")
+    results = isolated.reader.get(template.replace("{searchTerms}", "revised"), auth=CREDENTIALS)
+    entry = ElementTree.fromstring(results.content).find(ATOM + "entry")
+    assert entry.findtext(ATOM + "title") == "Compass, revised catalogue title"
+    image = entry.find(f"{ATOM}link[@rel='http://opds-spec.org/image']").get("href")
+    assert isolated.reader.get(image).status_code == 401
+    assert isolated.reader.get(image, auth=CREDENTIALS).content == original.content
+    removed = isolated.api.delete(url)
+    assert removed.status_code == 200 and removed.json()["archive"].startswith(".removed/"), removed.text
+    assert (isolated.root / removed.json()["archive"]).read_bytes() == payload
+    assert isolated.api.get(url + "/file").status_code == 404
+    assert isolated.reader.get(image, auth=CREDENTIALS).status_code == 404
+
+
+def test_redirect_requires_explicit_host_and_keeps_sab_submission_bounded(isolated, monkeypatch):
+    from comicarr.app.ebooks import descriptor
+
+    requested = []
+
+    def external(target, limit):
+        requested.append((target.hostname, target.query, limit))
+        return b'<?xml version="1.0"?><nzb></nzb>'
+
+    monkeypatch.setattr(descriptor, "fetch", external)
+    with responses.RequestsMock() as mock:
+        url = _request(isolated.api, mock)
+        _indexers(mock, seeded=0)
+        mock.get(
+            PROWLARR + "/42/download?apikey=fixture",
+            status=307,
+            headers={
+                "Location": "https://download.example.org/book?key=provider-credential",
+            },
+        )
+        result = isolated.api.post(url + "/grab", json={})
+        assert "allowlist" in result.json()["message"] and not requested
+        settings = {**service.settings(), "descriptor_hosts": "download.example.org"}
+        assert isolated.api.put("/api/ebooks/settings", json=settings).status_code == 200
+        mock.post(SAB + "/api", json={"status": True, "nzo_ids": ["fixture-accepted"]})
+        result = isolated.api.post(url + "/grab", json={})
+        assert result.status_code == 200 and result.json()["download"]["protocol"] == "usenet"
+        assert requested == [("download.example.org", "key=provider-credential", acquisition.MAX_DESCRIPTOR)]
+        assert "provider-credential" not in result.text
+
+
+def test_descriptor_pins_public_ip_and_refuses_private_dns(monkeypatch):
+    from comicarr.app.ebooks import descriptor
+
+    name = "download.example.org"
+    target = descriptor.provider_target(f"https://{name}/fixture?key=provider-credential", name)
+    assert descriptor.provider_target(f"https://{name}.example/fixture", name) is None
+    assert descriptor.provider_target(f"https://user@{name}/fixture", name) is None
+    assert descriptor.provider_target(f"http://{name}/fixture", name) is None
+    assert descriptor.provider_target(f"https://{name}:999/fixture", name) is None
+    observed = []
+
+    class Connection:
+        def __init__(self, host, ip):
+            observed.append((host, ip))
+
+        def request(self, method, path):
+            observed.append((method, path))
+
+        def getresponse(self):
+            return SimpleNamespace()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(descriptor, "_PinnedHttps", Connection)
+    monkeypatch.setattr(descriptor.socket, "getaddrinfo", lambda *args, **kwargs: [(0, 0, 0, "", ("127.0.0.1", 443))])
+    with pytest.raises(descriptor.DescriptorError, match="public"):
+        descriptor.fetch(target, 10)
+    assert not observed
+    monkeypatch.setattr(descriptor.socket, "getaddrinfo", lambda *args, **kwargs: [(0, 0, 0, "", ("8.8.8.8", 443))])
+
+    class Response(io.BytesIO):
+        status = 200
+
+    monkeypatch.setattr(Connection, "getresponse", lambda self: Response(b"oversized payload"))
+    with pytest.raises(descriptor.DescriptorError, match="limit"):
+        descriptor.fetch(target, 10)
+    assert observed == [(name, "8.8.8.8"), ("GET", "/fixture?key=provider-credential")]
+
+
+@pytest.mark.parametrize("as_redirect", [False, True])
+def test_torrent_descriptor_accepts_prowlarr_magnet_payload_or_redirect(isolated, as_redirect):
+    link = PROWLARR + "/42/download"
+    magnet = "magnet:?xt=urn:btih:" + "a" * 40
+    with responses.RequestsMock() as mock:
+        if as_redirect:
+            mock.get(link, status=302, headers={"Location": magnet})
+        else:
+            mock.get(link, body=magnet)
+        assert acquisition._descriptor(link, torrent=True) == magnet

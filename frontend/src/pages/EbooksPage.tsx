@@ -8,6 +8,10 @@ import {
 } from "@tanstack/react-query";
 import { BookOpen, Download, Search } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import BookManagement, {
+  LocalEbookRequest,
+  type EditableEbook,
+} from "@/components/ebooks/BookManagement";
 import ImportEpubs from "@/components/ebooks/ImportEpubs";
 import PageHeader from "@/components/layout/PageHeader";
 import LibraryTabs from "@/components/series/LibraryTabs";
@@ -38,7 +42,7 @@ interface Work {
   in_library?: boolean;
 }
 
-interface Book extends Work {
+interface Book extends EditableEbook {
   monitored: boolean;
   wanted: boolean;
   available: boolean;
@@ -60,6 +64,7 @@ interface Settings {
   root: string;
   download_root: string;
   categories: string;
+  descriptor_hosts?: string;
   torrent_first: boolean;
   usenet: boolean;
   automatic: boolean;
@@ -259,6 +264,7 @@ function Discover() {
           <Trans>Search Open Library</Trans>
         </Button>
       </form>
+      <LocalEbookRequest />
       {results.isFetching && (
         <p role="status">
           <Trans>Searching Open Library…</Trans>
@@ -422,20 +428,30 @@ function LibraryBook({ book }: { book: Book }) {
   return (
     <li className="space-y-3 py-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="font-semibold">{book.title}</h2>
-          <p className="text-sm text-muted-foreground">
-            {book.authors.join(", ")}
-          </p>
-          <p className="mt-1 text-sm">
-            {status}
-            {!book.monitored && (
-              <>
-                {" "}
-                · <Trans>Monitoring paused</Trans>
-              </>
-            )}
-          </p>
+        <div className="flex min-w-0 items-start gap-3">
+          {book.has_cover && (
+            <img
+              src={url + "/cover"}
+              loading="lazy"
+              alt=""
+              className="h-20 w-14 rounded-sm object-cover"
+            />
+          )}
+          <div className="min-w-0">
+            <h2 className="font-semibold">{book.title}</h2>
+            <p className="text-sm text-muted-foreground">
+              {book.authors.join(", ")}
+            </p>
+            <p className="mt-1 text-sm">
+              {status}
+              {!book.monitored && (
+                <>
+                  {" "}
+                  · <Trans>Monitoring paused</Trans>
+                </>
+              )}
+            </p>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           {book.available && (
@@ -597,6 +613,10 @@ function LibraryBook({ book }: { book: Book }) {
               />
             </label>
           )}
+          <BookManagement
+            book={book}
+            disabled={Boolean(book.download) || change.isPending}
+          />
           {change.isPending && (
             <p role="status">
               <Trans>Updating book…</Trans>
@@ -713,12 +733,13 @@ function SettingsForm({ initial }: { initial: Settings }) {
           ["root", t`Ebook library directory`],
           ["download_root", t`Completed download directory`],
           ["categories", t`Prowlarr ebook categories`],
+          ["descriptor_hosts", t`Trusted descriptor hosts`],
         ] as const
       ).map(([field, label]) => (
         <label key={field} className="block space-y-1 text-sm">
           {label}
           <Input
-            value={values[field]}
+            value={values[field] ?? ""}
             required={field === "categories"}
             onChange={(event) =>
               setValues({ ...values, [field]: event.target.value })

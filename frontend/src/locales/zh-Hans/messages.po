@@ -2003,6 +2003,14 @@ msgstr "已清除关注"
 msgid "Authenticate with your Comicarr API key (Sources and keys), sent as <0>{BEARER_HEADER}</0> or <1>{API_KEY_HEADER}</1>."
 msgstr "使用你的 Comicarr API 密钥（来源与密钥）进行身份验证，以 <0>{BEARER_HEADER}</0> 或 <1>{API_KEY_HEADER}</1> 发送。"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Author"
+msgstr ""
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Authors, one per line"
+msgstr ""
+
 #: src/pages/SeriesDetailPage.tsx
 msgid "Auto"
 msgstr "自动"
@@ -2232,6 +2240,7 @@ msgstr "无法搜索"
 
 #: src/components/activity/attention/ImportManuallyDialog.tsx
 #: src/components/activity/attention/StopWantingDialog.tsx
+#: src/components/ebooks/BookManagement.tsx
 #: src/components/import/MatchModal.tsx
 #: src/components/onboarding/OnboardingDialog.tsx
 #: src/components/releases/MangaAddDialog.tsx
@@ -2773,6 +2782,10 @@ msgstr "由于在此页面保存，Comicarr 当前以 <0>{running}（{runningNam
 msgid "Comicarr is running at <0>{running} ({runningName})</0>. On the next restart it returns to <1>{restart} ({restartName})</1> from {source}. The dial below edits <2>LOG_LEVEL</2> in the config file, which that source outranks — remove it to make this page's value stick."
 msgstr "Comicarr 当前以 <0>{running}（{runningName}）</0> 运行。下次重启时，它会根据 {source} 恢复为 <1>{restart}（{restartName}）</1>。下方的调节项会编辑配置文件中的 <2>LOG_LEVEL</2>，而该来源的优先级更高 — 移除它才能让此页面的值生效。"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Comicarr keeps a recovery copy of the EPUB in the removed-books folder."
+msgstr ""
+
 #: src/components/onboarding/OnboardingDialog.tsx
 msgid "Comicarr onboarding"
 msgstr "Comicarr 初始设置"
@@ -3244,6 +3257,10 @@ msgstr "封面"
 msgid "Cover B, 2nd printing…"
 msgstr "封面 B、第二次印刷…"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Cover updated"
+msgstr ""
+
 #: src/components/settings/InterfaceTab.tsx
 msgid "Cover wall on sign-in"
 msgstr "登录页封面墙"
@@ -3263,6 +3280,10 @@ msgstr ""
 #: src/components/settings/SupportBundleSection.tsx
 msgid "Create a diagnostic archive to help troubleshoot Comicarr."
 msgstr "创建诊断归档，帮助排查 Comicarr 的问题。"
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Create a local request"
+msgstr ""
 
 #: src/components/settings/AcquisitionHealthTab.tsx
 msgid "Create a read-only series preview first. The one-time token and immutable fingerprint are held only in this browser session and never displayed."
@@ -3423,6 +3444,10 @@ msgstr "Deluge"
 #: src/components/activity/health/HealthView.tsx
 msgid "Deprecated features in use"
 msgstr "正在使用已弃用的功能"
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Description"
+msgstr ""
 
 #: src/components/import/LibraryScanResults.tsx
 msgid "Deselect All"
@@ -3704,6 +3729,18 @@ msgstr "更早的文件仍从 {folders} 读取。"
 msgid "Ebook library directory"
 msgstr ""
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Ebook metadata saved"
+msgstr ""
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Ebook removed"
+msgstr ""
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Ebook requested"
+msgstr ""
+
 #: src/pages/EbooksPage.tsx
 msgid "Ebook settings"
 msgstr ""
@@ -3744,6 +3781,10 @@ msgstr "编辑这一本"
 msgid "Edit issue numbers"
 msgstr "编辑期号"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Edit metadata"
+msgstr ""
+
 #: src/components/series/MangaVolumes.tsx
 msgid "Edit range"
 msgstr "编辑范围"
@@ -3756,9 +3797,17 @@ msgstr "编辑第 {number} 卷包含的话"
 msgid "Edition for {title}"
 msgstr ""
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Edition title"
+msgstr ""
+
 #: src/components/settings/NotificationsTab.tsx
 msgid "Email"
 msgstr "电子邮件"
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Embedded identifiers"
+msgstr ""
 
 #: src/components/settings/NotificationsTab.tsx
 msgid "Enable Boxcar"
@@ -5117,6 +5166,10 @@ msgstr "通过 Prowl 发送 iOS 推送通知"
 msgid "IP address the server listens on"
 msgstr "服务器监听的 IP 地址"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "ISBN"
+msgstr ""
+
 #: src/components/queue/upcomingColumns.tsx
 #: src/components/queue/wantedColumns.tsx
 #: src/components/releases/IndustryReleasesView.tsx
@@ -5240,6 +5293,7 @@ msgstr "类型"
 msgid "Label"
 msgstr "标签"
 
+#: src/components/ebooks/BookManagement.tsx
 #: src/components/layout/AppSidebar.tsx
 msgid "Language"
 msgstr "语言"
@@ -7362,10 +7416,15 @@ msgstr "Prowlarr URL"
 msgid "Prowlarr, a Newznab or Torznab indexer, or GetComics."
 msgstr "Prowlarr、Newznab 或 Torznab 索引器，或 GetComics。"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Publication date"
+msgstr ""
+
 #: src/components/series/SeriesTable.tsx
 msgid "publisher"
 msgstr "出版商"
 
+#: src/components/ebooks/BookManagement.tsx
 #: src/components/queue/upcomingColumns.tsx
 #: src/components/releases/IndustryReleasesView.tsx
 msgid "Publisher"
@@ -7544,6 +7603,10 @@ msgstr "恢复的下载带有错误的后处理命令"
 #: src/components/ErrorBoundary.tsx
 msgid "RECOVERY"
 msgstr "恢复"
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Recovery copy saved at {archive}."
+msgstr ""
 
 #: src/components/settings/AcquisitionHealthTab.tsx
 #: src/components/settings/LogsTab.tsx
@@ -7749,6 +7812,10 @@ msgstr "移除"
 msgid "Remove {name}"
 msgstr "移除 {name}"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Remove book"
+msgstr ""
+
 #: src/components/settings/DownloadClientsTab.tsx
 msgid "Remove folder {number}"
 msgstr "移除文件夹 {number}"
@@ -7760,6 +7827,10 @@ msgstr "从故事线中移除"
 #: src/components/settings/SearchProviderEditor.tsx
 msgid "Remove indexer {index}"
 msgstr "移除索引器 {index}"
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Remove this ebook?"
+msgstr ""
 
 #: src/components/settings/SearchProviderEditor.tsx
 msgid "Remove Torznab indexer {index}"
@@ -7830,10 +7901,15 @@ msgstr "修复已回滚"
 msgid "Repair started; its durable state is being refreshed."
 msgstr "修复已开始；正在刷新其持久状态。"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Replace cover"
+msgstr ""
+
 #: src/components/settings/MediaManagementTab.tsx
 msgid "Replace spaces with underscores"
 msgstr "用下划线替换空格"
 
+#: src/components/ebooks/BookManagement.tsx
 #: src/pages/EbooksPage.tsx
 msgid "Request ebook"
 msgstr ""
@@ -7926,6 +8002,10 @@ msgstr "签出后重启 Comicarr 进程。"
 #: src/pages/LoginPage.tsx
 msgid "Restarting server…"
 msgstr "正在重启服务器…"
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Restore embedded cover"
+msgstr ""
 
 #: src/components/activity/health/HealthView.tsx
 msgid "Result"
@@ -8215,6 +8295,10 @@ msgstr "保存文件夹"
 #: src/components/settings/SearchProviderEditor.tsx
 msgid "Save indexers"
 msgstr "保存索引器"
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Save metadata"
+msgstr ""
 
 #: src/components/settings/ProviderOrderSettings.tsx
 msgid "Save order"
@@ -9853,6 +9937,10 @@ msgstr "此预览已冻结到下方的清单中。"
 msgid "This release comes from MangaUpdates, so Comicarr looks for the same series in your manga provider. Pick the match to add."
 msgstr "此发布来自 MangaUpdates，因此 Comicarr 会在你的日漫提供方中查找同一系列。请选择要添加的匹配。"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "This removes the request from your ebook library."
+msgstr ""
+
 #: src/components/settings/AcquisitionHealthTab.tsx
 msgid "This repair owns the fence; wait for durable progress before another action."
 msgstr "此修复持有写入锁；请等待持久进度后再执行其他操作。"
@@ -9946,6 +10034,7 @@ msgstr "超时（秒）"
 msgid "title"
 msgstr "标题"
 
+#: src/components/ebooks/BookManagement.tsx
 #: src/components/releases/IndustryReleasesView.tsx
 msgid "Title"
 msgstr "标题"
@@ -10059,6 +10148,10 @@ msgstr "Transmission 默认值"
 #: src/components/settings/LogsTab.tsx
 msgid "Truncated: newest whole records only (up to {limit} records / 8 MiB)"
 msgstr "已截断：仅显示最新的完整记录（最多 {limit} 条记录 / 8 MiB）"
+
+#: src/pages/EbooksPage.tsx
+msgid "Trusted descriptor hosts"
+msgstr ""
 
 #: src/components/activity/timeline/TimelineView.tsx
 #: src/pages/ActivityPage.tsx

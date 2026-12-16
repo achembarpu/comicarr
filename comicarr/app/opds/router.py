@@ -1381,28 +1381,38 @@ def _resolve_issue_file(issue_id):
 
 
 @router.get("/ebooks", dependencies=[Depends(require_opds_auth)])
-def opds_ebooks(index: int = Query(0, ge=0, le=2_147_483_647)):
+def opds_ebooks(index: int = Query(0, ge=0, le=2_147_483_647), q: str = Query("", max_length=250)):
     if not runtime.current().config.OPDS_ENABLE:
         return _not_enabled()
     page_size = min(50, max(1, _page_size()))
-    books, has_next = ebook_service.catalog_page(index, page_size)
+    books, has_next = ebook_service.catalog_page(index, page_size, q)
     links = [
         _start_link(_opds_root()),
-        _self_link(_opds_url("ebooks", index=index or None)),
+        _self_link(_opds_url("ebooks", index=index or None, q=q or None)),
+        {
+            "href": _opds_url("ebooks", "search.xml"),
+            "rel": "search",
+            "type": "application/opensearchdescription+xml",
+            "title": "Search ebooks",
+        },
     ]
     if has_next:
-        links.append(_next_link(_opds_url("ebooks", index=index + page_size)))
+        links.append(_next_link(_opds_url("ebooks", index=index + page_size, q=q or None)))
     if index >= page_size:
-        links.append(_prev_link(_opds_url("ebooks", index=(index - page_size) or None)))
+        links.append(_prev_link(_opds_url("ebooks", index=(index - page_size) or None, q=q or None)))
     media = OPDS_MEDIA + "; kind=acquisition"
     for link in links[1:]:
-        link["type"] = media
+        if link["rel"] != "search":
+            link["type"] = media
     entries = [
         {
             "title": book["title"],
             "id": "urn:comicarr:ebook:" + book["id"],
             "updated": book["imported_at"],
             "author": ", ".join(book["authors"]),
+            "content": book.get("description"),
+            "image": _opds_url("ebooks", book["id"] + ".jpg") if book["cover_id"] else None,
+            "thumbnail": _opds_url("ebooks", book["id"] + ".jpg") if book["cover_id"] else None,
             "href": _opds_url("ebooks", book["id"] + ".epub"),
             "rel": "file",
             "kind": "acquisition",
@@ -1417,7 +1427,7 @@ def opds_ebooks(index: int = Query(0, ge=0, le=2_147_483_647)):
                 "title": "More ebooks" if has_next else "Previous ebooks",
                 "id": f"urn:comicarr:ebooks:page:{target or 0}",
                 "updated": ebook_service.now(),
-                "href": _opds_url("ebooks", index=target),
+                "href": _opds_url("ebooks", index=target, q=q or None),
                 "kind": "acquisition",
             }
         )
@@ -1430,6 +1440,32 @@ def opds_ebooks(index: int = Query(0, ge=0, le=2_147_483_647)):
         "entries": entries,
     }
     return Response(content=_feed_xml(feed), media_type=media)
+
+
+@router.get("/ebooks/search.xml", dependencies=[Depends(require_opds_auth)])
+def opds_ebook_search_description():
+    if not runtime.current().config.OPDS_ENABLE:
+        return _not_enabled()
+    template = quoteattr(_opds_url("ebooks") + "?q={searchTerms}")
+    return Response(
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">'
+        "<ShortName>Comicarr Ebooks</ShortName><Description>Search the ebook library</Description>"
+        f'<Url type="application/atom+xml; profile=opds-catalog; kind=acquisition" template={template}/>'
+        "</OpenSearchDescription>",
+        media_type="application/opensearchdescription+xml",
+    )
+
+
+@router.get("/ebooks/{book_id}.jpg", dependencies=[Depends(require_opds_auth)])
+def opds_ebook_cover(book_id: str):
+    if not runtime.current().config.OPDS_ENABLE:
+        return _not_enabled()
+    book = ebook_service.get_book(book_id)
+    row = ebook_service.cover(book_id) if book and ebook_service.library_file(book) else None
+    if row is None:
+        raise HTTPException(404, "The ebook cover is unavailable.")
+    return Response(row["jpeg"], media_type="image/jpeg")
 
 
 @router.api_route("/ebooks/{book_id}.epub", methods=["GET", "HEAD"], dependencies=[Depends(require_opds_auth)])

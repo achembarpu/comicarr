@@ -17,7 +17,7 @@ from base64 import b32decode
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from time import monotonic
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 from uuid import uuid4
 
 import requests
@@ -28,7 +28,7 @@ from comicarr.app.core import db, logger, runtime
 from comicarr.app.core.tables import ebook_jobs, ebooks
 from comicarr.app.downloads.sabnzbd import SABnzbd
 from comicarr.app.downloads.torrent.clients.qbittorrent import TorrentClient
-from comicarr.app.ebooks import metadata, service
+from comicarr.app.ebooks import descriptor, metadata, service
 from comicarr.app.search import prowlarr
 
 CATEGORY = "comicarr-ebooks"
@@ -143,7 +143,11 @@ def releases(book):
                     continue
                 server = urlsplit(endpoint)
                 same_origin = (source.scheme, source.netloc) == (server.scheme, server.netloc)
-                if not (same_origin or (protocol == prowlarr.TORRENT and source.scheme == "magnet")):
+                if not (
+                    same_origin
+                    or (protocol == prowlarr.TORRENT and source.scheme == "magnet")
+                    or descriptor.provider_target(link, prefs["descriptor_hosts"])
+                ):
                     continue
                 identity = entry.id if entry.id != entry.link else f"{entry.title}\n{entry.size}"
                 digest = _known_hash(entry) if protocol == prowlarr.TORRENT else None
@@ -209,26 +213,49 @@ def _torrent_client():
 
 
 def _descriptor(link, *, torrent):
+    config = runtime.current().config
+    hosts = service.settings()["descriptor_hosts"]
+    queue_origin = urlsplit(prowlarr.base_url(config.PROWLARR_HOST))
+    parsed = urlsplit(link)
+    if (parsed.scheme, parsed.netloc) != (queue_origin.scheme, queue_origin.netloc):
+        return _provider_descriptor(link, hosts, torrent)
     try:
-        response = requests.get(
+        with requests.get(
             link,
             stream=True,
-            verify=runtime.current().config.PROWLARR_VERIFY,
+            verify=config.PROWLARR_VERIFY,
             allow_redirects=False,
             timeout=15,
-        )
+        ) as response:
+            location = response.headers.get("Location", "")
+            if response.is_redirect and location:
+                return _provider_descriptor(urljoin(link, location), hosts, torrent)
+            if response.status_code != 200:
+                raise ProviderError(f"Prowlarr download returned HTTP {response.status_code}.")
+            return _magnet_or_bytes(_read_bounded(response, MAX_DESCRIPTOR), torrent)
     except requests.RequestException as e:
         raise ProviderError("Could not retrieve the Prowlarr download descriptor.") from e
-    with response:
-        location = response.headers.get("Location", "")
-        if torrent and response.is_redirect and location.startswith("magnet:"):
-            return location
-        if response.status_code != 200:
-            raise ProviderError(f"Prowlarr download returned HTTP {response.status_code}.")
+
+
+def _provider_descriptor(url, hosts, torrent):
+    if torrent and url.startswith("magnet:"):
+        return url
+    target = descriptor.provider_target(url, hosts)
+    if target is None:
+        raise ProviderError("The download redirects to a host outside the ebook descriptor allowlist.")
+    try:
+        return _magnet_or_bytes(descriptor.fetch(target, MAX_DESCRIPTOR), torrent)
+    except descriptor.DescriptorError as e:
+        raise ProviderError(str(e)) from e
+
+
+def _magnet_or_bytes(data, torrent):
+    if torrent and data.startswith(b"magnet:") and len(data) <= 8192:
         try:
-            return _read_bounded(response, MAX_DESCRIPTOR)
-        except requests.RequestException as e:
-            raise ProviderError("Could not retrieve the Prowlarr download descriptor.") from e
+            return data.decode("ascii").strip()
+        except UnicodeError as e:
+            raise ProviderError("The download returned an invalid magnet.") from e
+    return data
 
 
 def _torrent_hash(magnet):

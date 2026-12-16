@@ -17,10 +17,10 @@ from typing import Annotated
 import requests
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
-from starlette.responses import FileResponse
+from starlette.responses import FileResponse, Response
 
 from comicarr.app.core.security import require_session
-from comicarr.app.ebooks import acquisition, epub, files, metadata, service
+from comicarr.app.ebooks import acquisition, artwork, epub, files, metadata, service
 
 router = APIRouter(prefix="/api/ebooks", tags=["ebooks"], dependencies=[Depends(require_session)])
 
@@ -29,6 +29,7 @@ class Settings(BaseModel):
     root: str = Field(max_length=4096)
     download_root: str = Field(max_length=4096)
     categories: str = Field(pattern=r"^\d+(,\d+)*$", max_length=128)
+    descriptor_hosts: str | None = Field(default=None, max_length=4096)
     torrent_first: bool
     usenet: bool
     automatic: bool
@@ -39,6 +40,20 @@ class BookRequest(BaseModel):
     edition_id: str | None = Field(default=None, pattern=r"^OL[0-9]+M$", max_length=32)
     monitored: bool = True
     wanted: bool = True
+
+
+class LocalBookRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=500)
+    authors: list[Annotated[str, Field(max_length=250)]] = Field(default_factory=list, max_length=32)
+    isbn: str | None = Field(default=None, max_length=64)
+
+
+class BookMetadataEdit(LocalBookRequest):
+    language: str = Field(default="", max_length=64)
+    description: str = Field(default="", max_length=10000)
+    edition_title: str = Field(default="", max_length=500)
+    publisher: str = Field(default="", max_length=500)
+    published: str = Field(default="", max_length=100)
 
 
 class BookFlags(BaseModel):
@@ -125,6 +140,53 @@ def library(
 @router.post("", status_code=201)
 def request_book(payload: BookRequest):
     return _provider(service.add, payload.id, payload.edition_id, payload.monitored, payload.wanted)
+
+
+@router.post("/local", status_code=201)
+def request_local(payload: LocalBookRequest):
+    return _provider(service.add_local, payload.title, payload.authors, payload.isbn)
+
+
+@router.put("/{book_id}/metadata")
+def update_metadata(book_id: str, payload: BookMetadataEdit):
+    with _edit(book_id):
+        book = _book(book_id)
+        if service.job(book_id):
+            raise HTTPException(409, "Finish or clear the active download before editing book metadata.")
+        return _provider(service.edit_metadata, book, payload.model_dump())
+
+
+@router.delete("/{book_id}")
+def remove_book(book_id: str):
+    with _edit(book_id):
+        book = _book(book_id)
+        try:
+            return _provider(service.remove, book)
+        except OSError as e:
+            raise HTTPException(409, "Could not preserve the EPUB in the removed-books folder.") from e
+
+
+@router.get("/{book_id}/cover")
+def get_cover(book_id: str):
+    _book(book_id)
+    row = service.cover(book_id)
+    if row is None:
+        raise HTTPException(404, "Ebook cover unavailable.")
+    return Response(row["jpeg"], media_type="image/jpeg")
+
+
+@router.put("/{book_id}/cover")
+def upload_cover(book_id: str, file: Annotated[UploadFile, File()]):
+    if file.size and file.size > artwork.MAX_SOURCE:
+        raise HTTPException(413, "Cover image exceeds the size limit.")
+    with _edit(book_id):
+        return _provider(service.set_cover, _book(book_id), file.file.read(artwork.MAX_SOURCE + 1))
+
+
+@router.delete("/{book_id}/cover")
+def restore_cover(book_id: str):
+    with _edit(book_id):
+        return _provider(service.set_cover, _book(book_id))
 
 
 @router.patch("/{book_id}")

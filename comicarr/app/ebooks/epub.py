@@ -32,7 +32,8 @@ DC = "{http://purl.org/dc/elements/1.1/}"
 def _xml(archive, name):
     if archive.getinfo(name).file_size > MAX_XML:
         raise ValueError("EPUB XML exceeds the size limit.")
-    contents = archive.read(name).decode("utf-8-sig")
+    raw = archive.read(name)
+    contents = raw.decode("utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig")
     if re.search(r"<!\s*(DOCTYPE|ENTITY)", contents, re.I):
         raise ValueError("EPUB XML contains a prohibited declaration.")
     return ElementTree.fromstring(contents)
@@ -74,7 +75,13 @@ def _package_member(package_path, href):
 
 
 def inspect(path, *, full=True):
-    if path.stat().st_size > MAX_BYTES:
+    if hasattr(path, "seek"):
+        path.seek(0, 2)
+        size = path.tell()
+        path.seek(0)
+    else:
+        size = path.stat().st_size
+    if size > MAX_BYTES:
         raise ValueError("EPUB exceeds the size limit.")
     try:
         with ZipFile(path) as archive:
@@ -149,9 +156,12 @@ def inspect(path, *, full=True):
             )
             cover = None
             if cover_item is not None:
-                cover = _package_member(package_path, cover_item.get("href", ""))
-                if cover not in archive.namelist():
-                    cover = None
+                try:
+                    candidate = _package_member(package_path, cover_item.get("href", ""))
+                    if candidate in archive.namelist():
+                        cover = candidate
+                except ValueError:
+                    pass  # A malformed optional cover does not invalidate a readable book.
             return BookMetadata(
                 title,
                 [author for author in authors if author],

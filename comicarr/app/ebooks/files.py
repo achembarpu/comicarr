@@ -9,6 +9,7 @@
 
 """Review and adopt EPUB uploads into the managed ebook library."""
 
+import hashlib
 import json
 from uuid import uuid4
 
@@ -50,30 +51,37 @@ def _suggest(info):
 
 
 def preview(source):
-    with service.book_operation(f"file-preview:{uuid4().hex}"), service.stage(source) as (path, digest):
-        info = epub.inspect(path, full=False)
-        owner = service.file_owner(digest)
-        matches, target = _suggest(info)
-        return {
-            "sha256": digest,
-            "title": info.title,
-            "authors": info.authors,
-            "isbns": sorted(info.isbns),
-            "language": info.language,
-            "publisher": info.publisher,
-            "matches": [
-                {
-                    "id": row["id"],
-                    "title": row["title"],
-                    "authors": row["authors"],
-                    "isbn": row["isbn"],
-                    "available": service.library_file(row) is not None,
-                }
-                for row in matches
-            ],
-            "suggested_id": target,
-            "exact_id": owner["id"] if owner and service.library_file(owner) else None,
-        }
+    digest = hashlib.sha256()
+    size = 0
+    while chunk := source.read(1024 * 1024):
+        size += len(chunk)
+        if size > epub.MAX_BYTES:
+            raise ValueError("EPUB exceeds the size limit.")
+        digest.update(chunk)
+    digest = digest.hexdigest()
+    info = epub.inspect(source, full=False)
+    owner = service.file_owner(digest)
+    matches, target = _suggest(info)
+    return {
+        "sha256": digest,
+        "title": info.title,
+        "authors": info.authors,
+        "isbns": sorted(info.isbns),
+        "language": info.language,
+        "publisher": info.publisher,
+        "matches": [
+            {
+                "id": row["id"],
+                "title": row["title"],
+                "authors": row["authors"],
+                "isbn": row["isbn"],
+                "available": service.library_file(row) is not None,
+            }
+            for row in matches
+        ],
+        "suggested_id": target,
+        "exact_id": owner["id"] if owner and service.library_file(owner) else None,
+    }
 
 
 def adopt(source, expected_digest, *, target_id=None, separate=False):

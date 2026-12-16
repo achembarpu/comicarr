@@ -13,19 +13,21 @@
 import hashlib
 import json
 import os
+import shutil
 import stat
 import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
+from uuid import uuid4
 
 from sqlalchemy import delete, select, update
 
 from comicarr.app.common.library_roots import configured_library_roots
 from comicarr.app.core import db, runtime
-from comicarr.app.core.tables import ebook_editions, ebook_jobs, ebook_settings, ebooks
-from comicarr.app.ebooks import epub, metadata, publication
+from comicarr.app.core.tables import ebook_covers, ebook_editions, ebook_jobs, ebook_settings, ebooks
+from comicarr.app.ebooks import artwork, descriptor, epub, metadata, publication
 
 _GUARD = Lock()
 _ACTIVE_BOOKS = set()
@@ -57,6 +59,7 @@ DEFAULTS = {
     "root": "",
     "download_root": "",
     "categories": "7020",
+    "descriptor_hosts": "",
     "torrent_first": True,
     "usenet": True,
     "automatic": False,
@@ -83,6 +86,7 @@ def _overlap(first, second):
 
 def configure(values):
     values = {**DEFAULTS, **values}
+    values["descriptor_hosts"] = descriptor.normalize_hosts(values["descriptor_hosts"])
     for key in ("root", "download_root"):
         if values[key]:
             path = Path(values[key])
@@ -129,6 +133,7 @@ def _expand(row):
     return {
         **row,
         "authors": json.loads(row["authors"]),
+        "identifiers": json.loads(row["identifiers"]) if row.get("identifiers") else [],
         "monitored": bool(row["monitored"]),
         "wanted": bool(row["wanted"]),
     }
@@ -166,9 +171,12 @@ def library_page(offset, limit, *, query="", wanted=False, available=False):
             ebook_jobs.c.title.label("release_title"),
             ebook_jobs.c.protocol,
             ebook_jobs.c.next_check_at,
+            ebook_covers.c.book_id.label("cover_id"),
+            ebook_covers.c.custom.label("custom_cover"),
         )
         .outerjoin(ebook_editions, ebook_editions.c.book_id == records.c.id)
         .outerjoin(ebook_jobs, ebook_jobs.c.book_id == records.c.id)
+        .outerjoin(ebook_covers, ebook_covers.c.book_id == records.c.id)
         .order_by(records.c.title, records.c.id)
     )
     root = _library_root(settings())
@@ -182,6 +190,8 @@ def library_page(offset, limit, *, query="", wanted=False, available=False):
             {
                 **book,
                 "available": installed,
+                "has_cover": row["cover_id"] is not None,
+                "has_custom_cover": bool(row["custom_cover"]),
                 "edition": {column.name: row["edition_" + column.name] for column in ebook_editions.c}
                 if row["edition_id"]
                 else None,
@@ -192,7 +202,12 @@ def library_page(offset, limit, *, query="", wanted=False, available=False):
 
 
 def catalog_page(offset, limit, query=""):
-    rows = db.select_all(_library_query(offset, limit + 1, query, imported=True))
+    records = _library_query(offset, limit + 1, query, imported=True).subquery()
+    rows = db.select_all(
+        select(records, ebook_covers.c.book_id.label("cover_id"))
+        .outerjoin(ebook_covers, ebook_covers.c.book_id == records.c.id)
+        .order_by(records.c.title, records.c.id)
+    )
     root = _library_root(settings())
     return (
         [_expand(row) for row in rows[:limit] if _library_file(row, root)],
@@ -222,9 +237,12 @@ def _download_info(title, protocol, next_check_at):
 
 def detail(book):
     active = job(book["id"])
+    art = db.select_one(select(ebook_covers.c.custom).where(ebook_covers.c.book_id == book["id"]))
     return {
         **book,
         "available": library_file(book) is not None,
+        "has_cover": art is not None,
+        "has_custom_cover": bool(art and art["custom"]),
         "edition": edition(book["id"]),
         "download": _download_info(active["title"], active["protocol"], active["next_check_at"]) if active else None,
     }
@@ -358,12 +376,14 @@ def install(book, info, staging, digest, *, create=False, preferred=None):
     destination = _destination(book, settings())
     if staging.parent != destination.parent:
         raise ValueError("The ebook library directory changed during import.")
+    embedded_cover = artwork.from_epub(staging, info.cover)
     with book_operation("sha256:" + digest):
         owner = file_owner(digest)
         if owner and owner["id"] != book["id"]:
             raise ValueError("This exact EPUB is already assigned to another book.")
+        existing = None
         if destination.exists() or destination.is_symlink():
-            _check_existing(staging, destination)
+            existing = _check_existing(staging, destination)
         values = {
             "file_sha256": digest,
             "imported_at": now(),
@@ -393,18 +413,37 @@ def install(book, info, staging, digest, *, create=False, preferred=None):
                 is None
             ):
                 conn.execute(ebook_editions.insert().values(book_id=book["id"], **preferred))
-            try:
-                publication.publish(staging, destination)
-            except FileExistsError:
-                _check_existing(staging, destination)
+            if (
+                embedded_cover
+                and conn.execute(select(ebook_covers.c.book_id).where(ebook_covers.c.book_id == book["id"])).first()
+                is None
+            ):
+                conn.execute(ebook_covers.insert().values(book_id=book["id"], jpeg=embedded_cover, custom=0))
+            if existing is not None:
+                if existing != _file_stamp(destination):
+                    raise ValueError("The installed EPUB changed during import. Try again.")
+            else:
+                try:
+                    publication.publish(staging, destination)
+                except FileExistsError:
+                    _check_existing(staging, destination)
             conn.execute(delete(ebook_jobs).where(ebook_jobs.c.book_id == book["id"]))
 
 
-def _check_existing(staging, destination):
-    if destination.is_symlink() or not destination.is_file():
+def _file_stamp(path):
+    entry = path.lstat()
+    if not stat.S_ISREG(entry.st_mode):
         raise ValueError("The library destination is unsafe.")
+    return entry.st_dev, entry.st_ino, entry.st_size, entry.st_mtime_ns, entry.st_ctime_ns
+
+
+def _check_existing(staging, destination):
+    before = _file_stamp(destination)
     if not _same_bytes(staging, destination):
         raise ValueError("A different EPUB already occupies this book’s library path.")
+    if before != _file_stamp(destination):
+        raise ValueError("The installed EPUB changed during import. Try again.")
+    return before
 
 
 def _same_bytes(first, second):
@@ -456,3 +495,143 @@ def import_completed(book, reported_path):
         raise ValueError("Expected exactly one validated, matching EPUB in the completed download.")
     with matched[0].open("rb") as source:
         _import_stream(book, source, preferred)
+
+
+def add_local(title, authors, isbn=None):
+    title = title.strip()
+    authors = [author.strip() for author in authors if author.strip()]
+    if not metadata.words(title):
+        raise ValueError("Enter a book title.")
+    isbn = _normalized_isbn(isbn)
+    key = identity_key(title, authors)
+    with book_operation("local-title:" + (key or title.casefold())):
+        if key and db.select_one(select(ebooks.c.id).where(ebooks.c.identity_key == key).limit(1)):
+            raise ValueError("This title and author are already in your ebook library.")
+        if isbn and db.select_one(select(ebook_editions.c.id).where(ebook_editions.c.isbn == isbn).limit(1)):
+            raise ValueError("This ISBN is already in your ebook library.")
+        book_id = "local-" + uuid4().hex[:26]
+        with db.get_engine().begin() as conn:
+            conn.execute(
+                ebooks.insert().values(
+                    id=book_id,
+                    title=title,
+                    authors=json.dumps(authors, ensure_ascii=False),
+                    wanted=1,
+                    monitored=1,
+                    identity_key=key,
+                )
+            )
+            if isbn:
+                conn.execute(ebook_editions.insert().values(book_id=book_id, id=book_id, isbn=isbn, title=title))
+    return detail(get_book(book_id))
+
+
+def _normalized_isbn(isbn):
+    if not isbn or not isbn.strip():
+        return None
+    normalized = metadata.isbn13(isbn)
+    if normalized is None:
+        raise ValueError("Enter a valid ISBN-10 or ISBN-13.")
+    return normalized
+
+
+def edit_metadata(book, changes):
+    title = changes["title"].strip()
+    if not metadata.words(title):
+        raise ValueError("Enter a book title.")
+    authors = [author.strip() for author in changes["authors"] if author.strip()]
+    isbn = _normalized_isbn(changes["isbn"])
+    existing = edition(book["id"])
+    edition_values = {
+        "id": existing["id"] if existing else book["id"],
+        "title": changes["edition_title"].strip() or title,
+        "isbn": isbn,
+        "publisher": changes["publisher"].strip() or None,
+        "published": changes["published"].strip() or None,
+    }
+    with db.get_engine().begin() as conn:
+        conn.execute(
+            update(ebooks)
+            .where(ebooks.c.id == book["id"])
+            .values(
+                title=title,
+                authors=json.dumps(authors, ensure_ascii=False),
+                identity_key=identity_key(title, authors),
+                description=changes["description"].strip() or None,
+                language=changes["language"].strip() or None,
+                checked_at=None,
+            )
+        )
+        if isbn or changes["edition_title"].strip() or edition_values["publisher"] or edition_values["published"]:
+            if existing:
+                conn.execute(
+                    update(ebook_editions).where(ebook_editions.c.book_id == book["id"]).values(**edition_values)
+                )
+            else:
+                conn.execute(ebook_editions.insert().values(book_id=book["id"], **edition_values))
+        elif existing:
+            conn.execute(delete(ebook_editions).where(ebook_editions.c.book_id == book["id"]))
+    return detail(get_book(book["id"]))
+
+
+def cover(book_id):
+    return db.select_one(select(ebook_covers.c.jpeg).where(ebook_covers.c.book_id == book_id))
+
+
+def set_cover(book, data=None):
+    jpeg = artwork.jpeg(data) if data is not None else None
+    if data is None and (path := library_file(book)):
+        info = epub.inspect(path, full=False)
+        jpeg = artwork.from_epub(path, info.cover)
+    with db.get_engine().begin() as conn:
+        conn.execute(delete(ebook_covers).where(ebook_covers.c.book_id == book["id"]))
+        if jpeg:
+            conn.execute(ebook_covers.insert().values(book_id=book["id"], jpeg=jpeg, custom=int(data is not None)))
+    return detail(get_book(book["id"]))
+
+
+def remove(book):
+    """Remove a catalogue entry, retaining a recovery copy of a managed EPUB."""
+    if job(book["id"]):
+        raise ValueError("Clear the active download before removing this book.")
+    archive = None
+    if book["imported_at"]:
+        root = _library_root(settings())
+        if root is None:
+            raise ValueError("The ebook library directory is unavailable.")
+        source = root / (book["id"] + ".epub")
+        if source.is_symlink() or source.exists() and not source.is_file():
+            raise ValueError("The library destination is unsafe.")
+        if source.is_file():
+            archive_dir = root / ".removed"
+            archive_dir.mkdir(exist_ok=True)
+            if archive_dir.resolve() != archive_dir or not archive_dir.is_dir():
+                raise ValueError("The removed-books folder is unsafe.")
+            with (
+                source.open("rb") as stream,
+                tempfile.NamedTemporaryFile(dir=archive_dir, prefix=".ebook-", suffix=".part", delete=False) as staged,
+            ):
+                path = Path(staged.name)
+                try:
+                    shutil.copyfileobj(stream, staged)
+                    staged.flush()
+                    os.fsync(staged.fileno())
+                    staged.close()
+                    with path.open("rb") as copy:
+                        digest = hashlib.file_digest(copy, "sha256").hexdigest()
+                    archive = archive_dir / f"{book['id']}-{digest}.epub"
+                    try:
+                        publication.publish(path, archive)
+                    except FileExistsError:
+                        _check_existing(path, archive)
+                    if not _same_bytes(source, archive):
+                        raise ValueError("The EPUB changed while it was being archived. Try again.")
+                    source.unlink()
+                finally:
+                    staged.close()
+                    path.unlink(missing_ok=True)
+    with db.get_engine().begin() as conn:
+        conn.execute(delete(ebook_covers).where(ebook_covers.c.book_id == book["id"]))
+        conn.execute(delete(ebook_editions).where(ebook_editions.c.book_id == book["id"]))
+        conn.execute(delete(ebooks).where(ebooks.c.id == book["id"]))
+    return {"removed": True, "archive": str(archive.relative_to(root)) if archive else None}
