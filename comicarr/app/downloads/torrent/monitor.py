@@ -194,16 +194,16 @@ def _probe_qbittorrent(torrent_hash):
 
     folder = entry.get("save_path") or entry.get("content_path")
     try:
-        files = [_join(folder, f.get("name")) for f in client.torrent_files(torrent_hash) or [] if f.get("name")]
+        members = [member for member in client.torrent_files(torrent_hash) or [] if member.get("name")]
     except Exception:
-        files = []
+        members = []
 
-    return _found(
+    result = _found(
         torrent_hash,
         name=entry.get("name"),
         folder=folder,
         completed=float(entry.get("progress") or 0) >= 1,
-        files=files,
+        files=[_join(folder, member["name"]) for member in members],
         label=entry.get("category"),
         total_filesize=entry.get("size"),
         upload_total=entry.get("uploaded"),
@@ -211,6 +211,12 @@ def _probe_qbittorrent(torrent_hash):
         ratio=entry.get("ratio"),
         time_started=entry.get("added_on"),
     )
+    result["complete_files"] = [
+        _join(folder, member["name"])
+        for member in members
+        if member.get("progress") == 1 and member.get("priority") != 0
+    ]
+    return result
 
 
 def _probe_transmission(torrent_hash):

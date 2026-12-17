@@ -1208,11 +1208,14 @@ def NZB_SEARCH(
     manga_pack_pass = manga_pack_term is not None and ComicName == manga_pack_term
     manga_numbered_query = manga_pack_pass or ComicName in (manga_chapter_terms or ())
 
+    from comicarr.app.downloads import collections
+
     is_info = {
         "ComicName": ComicName,
         "manga_match_name": manga_match_name,
         "manga_names": tuple((manga_volume_terms or {}).values()),
         "Publisher": Publisher,
+        "verify_collection": unfiltered_pass_active() and collections.enabled(runtime.current().config),
         "manga_search": bool(manga_series_name),
         "manga_creator": Publisher if manga_series_name else None,
         "manga_chapter_volume_pass": manga_pack_pass,
@@ -3091,6 +3094,15 @@ def searcher(
         nzbname=nzbname,
         discriminant=nzbid or nzbname or journal_payload,
     )
+    collection_fingerprint = comicinfo[0].get("collection_fingerprint")
+    if collection_fingerprint:
+        from comicarr.app.downloads import collections
+
+        journal_payload.update(
+            collection_fingerprint=collection_fingerprint,
+            collection_release_id=comicinfo[0]["collection_release_id"],
+        )
+        journal_release_key = collections.release_key(ComicID)
     journal_managed = False
 
     logger.info(
@@ -3534,8 +3546,24 @@ def searcher(
 
             monitorable = torrent_monitor.configured_route() is not None
             legacy_queue_route = any([runtime.current().use_rtorrent, runtime.current().use_deluge])
-            queued_for_monitoring = runtime.current().config.AUTO_SNATCH or runtime.current().config.LOCAL_TORRENT_PP
-            if monitorable and runtime.current().config.AUTO_SNATCH:
+            queued_for_monitoring = (
+                collection_fingerprint
+                or runtime.current().config.AUTO_SNATCH
+                or runtime.current().config.LOCAL_TORRENT_PP
+            )
+            if collection_fingerprint:
+                runtime.current().snatched_queue.put(
+                    {
+                        "issueid": IssueID,
+                        "comicid": ComicID,
+                        "hash": t_hash,
+                        "provider": nzbprov,
+                        "nzbname": nzbname,
+                        "journal_release_key": journal_release_key,
+                        "collection_fingerprint": collection_fingerprint,
+                    }
+                )
+            elif monitorable and runtime.current().config.AUTO_SNATCH:
                 runtime.current().snatched_queue.put(
                     {
                         "issueid": IssueID,
@@ -3557,7 +3585,7 @@ def searcher(
                         "journal_release_key": journal_release_key,
                     }
                 )
-            if not (legacy_queue_route and queued_for_monitoring):
+            if not collection_fingerprint and not (legacy_queue_route and queued_for_monitoring):
                 if runtime.current().config.ENABLE_SNATCH_SCRIPT:
                     try:
                         if comicinfo[0]["pack"] is False:

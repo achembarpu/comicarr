@@ -480,7 +480,7 @@ def test_grab_refinds_exact_candidate_handoffs_once_and_replays(engine, monkeypa
             None,
         ),
     )
-    monkeypatch.setattr(interactive, "_candidate_eligibility", lambda _entity: {"status": True})
+    monkeypatch.setattr(interactive, "_candidate_eligibility", lambda _entity, **_kwargs: {"status": True})
     searches = []
 
     def manual_search(**kwargs):
@@ -542,7 +542,7 @@ def test_grab_fails_closed_when_candidate_identity_changes(engine, monkeypatch):
             None,
         ),
     )
-    monkeypatch.setattr(interactive, "_candidate_eligibility", lambda _entity: {"status": True})
+    monkeypatch.setattr(interactive, "_candidate_eligibility", lambda _entity, **_kwargs: {"status": True})
 
     def changed_search(**_kwargs):
         changed = _handoff_evaluation()
@@ -592,7 +592,7 @@ def test_grab_requires_and_revalidates_explicit_candidate_override(engine, monke
             None,
         ),
     )
-    monkeypatch.setattr(interactive, "_candidate_eligibility", lambda _entity: {"status": True})
+    monkeypatch.setattr(interactive, "_candidate_eligibility", lambda _entity, **_kwargs: {"status": True})
     kwargs = {
         "session_id": created["session_id"],
         "candidate_id": candidate_id,
@@ -920,7 +920,7 @@ def test_series_grab_revalidates_against_the_pack_anchor_issue(engine, monkeypat
         return {"entity_type": entity_type, "entity_id": entity_id, "series_id": "series-1"}, None
 
     monkeypatch.setattr(interactive, "_resolve_entity", resolve)
-    monkeypatch.setattr(interactive, "_candidate_eligibility", lambda _entity: {"status": True})
+    monkeypatch.setattr(interactive, "_candidate_eligibility", lambda _entity, **_kwargs: {"status": True})
     searches = []
 
     def manual_search(**kwargs):
@@ -1094,7 +1094,7 @@ def test_series_grab_rejects_a_candidate_without_a_tracked_anchor(engine, monkey
     )
     searches = []
     monkeypatch.setattr(interactive.search, "searchforissue", lambda **kwargs: searches.append(kwargs) or [])
-    monkeypatch.setattr(interactive, "_candidate_eligibility", lambda _entity: {"status": True})
+    monkeypatch.setattr(interactive, "_candidate_eligibility", lambda _entity, **_kwargs: {"status": True})
 
     result = interactive.grab_candidate(
         AppContext(config=_config()),
@@ -1276,7 +1276,7 @@ def test_unfiltered_grab_revalidates_under_the_unfiltered_pass(engine, monkeypat
             None,
         ),
     )
-    monkeypatch.setattr(interactive, "_candidate_eligibility", lambda _entity: {"status": True})
+    monkeypatch.setattr(interactive, "_candidate_eligibility", lambda _entity, **_kwargs: {"status": True})
     observed = {}
 
     def manual_search(**kwargs):

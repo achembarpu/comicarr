@@ -51,6 +51,21 @@ complete-series releases such as `Solo Leveling (2021-2026) (Digital)` and
 treats them as covering every issue you do not already have, leaving out any
 issue published after the pack's own year span.
 
+### Complete comic collections
+
+For a series with a full numbered issue list, enable **Allow packs** and
+mark an unowned album **Wanted**. Open the series actions and select
+**Browse releases**, then **Grab** a collection candidate. This path uses a
+Torznab indexer and qBittorrent with post-processing enabled and its save
+folder mapped and readable by Comicarr.
+
+Comicarr checks the completed torrent against the tracked album list. It copies
+matching CBZ, CBR, and PDF files into the library and packages recognized
+folders of JPEG, PNG, or WebP pages as CBZ. Existing holdings and the files
+qBittorrent seeds are preserved. If a pack is missing an album or contains
+conflicting evidence, Comicarr leaves the library holdings as they were and
+records the reason in Activity. Use **Browse releases** to try another result.
+
 ## Logging verbosity
 
 Set verbosity to **0** for warnings and errors, **1** for normal output (the default), or **2** for debug output. The level applies to the console, log file, and web log viewer.
