@@ -50,7 +50,7 @@ MAX_SERIES_SEARCH_TARGETS = 8
 _ISSUE_NUMBER_STEP = 1000
 
 
-def _series_missing_items(ctx, series_id, *, browse=False):
+def _series_missing_items(ctx, series_id):
     """Eligible missing issues for a series-scoped Interactive release search."""
 
     from comicarr.app.common.series_kind import is_manga, openlibrary_comic_id
@@ -60,7 +60,7 @@ def _series_missing_items(ctx, series_id, *, browse=False):
     detail = get_comic_detail(ctx, series_id)
     comic = (detail.get("comic") or [{}])[0]
     undated = is_manga(comic) or bool(openlibrary_comic_id(series_id))
-    if not undated and browse and collections.enabled(ctx.config):
+    if not undated and collections.enabled(ctx.config):
         undated = collections.tracked_collection(series_id) is not None
     return selection_from_detail(detail, include_undated_requests=undated)
 
@@ -190,7 +190,7 @@ def start_search(ctx, *, actor, browser_session, entity_type, entity_id, mode=No
     if error:
         return error
     if entity["entity_type"] == "series":
-        missing = _series_missing_items(ctx, entity["entity_id"], browse=mode == "unfiltered")
+        missing = _series_missing_items(ctx, entity["entity_id"])
         if not missing:
             return {
                 "success": False,
@@ -201,7 +201,9 @@ def start_search(ctx, *, actor, browser_session, entity_type, entity_id, mode=No
         entity["missing"] = missing
         if mode == "unfiltered":
             entity["search_mode"] = "unfiltered"
-            entity["targets"] = _ordered_missing(missing)[:1]
+            ordered = _ordered_missing(missing)
+            # Anchor the bare-title search on the numbered run when possible.
+            entity["targets"] = ([item for item in ordered if item["entity_type"] == "issue"] or ordered)[:1]
         else:
             entity["targets"] = _search_targets(missing)
     route_health = search_routes.route_health(ctx)
@@ -733,6 +735,14 @@ def grab_candidate(
                 evaluation_reconstruction(evaluation),
             )
         ]
+        if collection and len(matches) > 1:
+            # Numbered and bare-title passes can return the same tracker item.
+            # Only collapse copies whose persisted release identity and ledger agree.
+            identities = {
+                (match._handoff["collection_release_id"], match._handoff["collection_fingerprint"]) for match in matches
+            }
+            if len(identities) == 1:
+                matches = matches[:1]
         handoff_candidates = handoff_matches(matches, manual_grab=True) if len(matches) == 1 else []
         if not handoff_candidates:
             return _release_with_error(

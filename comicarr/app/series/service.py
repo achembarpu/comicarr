@@ -41,6 +41,7 @@ from comicarr.app.core import db, logger, runtime
 from comicarr.app.core.tables import annuals, comics, issues, storyarcs, weekly
 from comicarr.app.core.workers import start_background_thread
 from comicarr.app.metadata.cover_thumbs import remove_thumbs
+from comicarr.app.search.packs import pack_search_enabled
 from comicarr.app.search.providers import effective_provider_plan, parse_provider_override
 from comicarr.app.series import location as series_locations
 from comicarr.app.series import queries as series_queries
@@ -521,7 +522,7 @@ def update_search_settings(
     return {
         "success": True,
         "settings": {
-            "allow_packs": updated["AllowPacks"] in (1, "1"),
+            "allow_packs": pack_search_enabled(updated["AllowPacks"]),
             "ignore_type": bool(updated["IgnoreType"]),
             "bare_number_mode": normalize_mode(updated.get("BareNumberMode")),
             "monitor_mode": normalize_monitor_mode(updated.get("MonitorMode")),

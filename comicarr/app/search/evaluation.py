@@ -458,14 +458,19 @@ class EvaluationSession:
         )
 
     def _collection_pack(self, title, match_name, entry, info):
+        if info.get("smode") in {"want_ann", "story_arc"}:
+            return None, None
         from comicarr.app.downloads import collections, journal
         from comicarr.app.search.packs import collection_series_name, parse_pack_title
 
         label = collection_series_name(title)
-        labeled = label and series_titles_match(label, match_name)
+        names = (match_name, info.get("collection_canonical_name") or match_name)
+        labeled = label and any(series_titles_match(label, name) for name in names)
         numbered = parse_pack_title(title) if not label and info.get("verify_collection") else None
         if not labeled and not (
-            numbered and numbered["kind"] in {"issue", "volume"} and series_titles_match(numbered["series"], match_name)
+            numbered
+            and numbered["kind"] in {"issue", "volume"}
+            and any(series_titles_match(numbered["series"], name) for name in names)
         ):
             return None, None
 
@@ -683,6 +688,8 @@ class EvaluationSession:
         )
         if not pack and allow_packs and not manga_release and "DDL" not in nzbprov:
             detected_pack, collection_fingerprint = self._collection_pack(ComicTitle, match_name, entry, is_info)
+        if is_info.get("collection_canonical_name") and not collection_fingerprint:
+            self._reject("rejected.series_mismatch")
         if UseFuzzy == "1" or manga_volume_pass or undated_manual_catalog_title or collection_fingerprint:
             if manga_volume_pass:
                 # The store-date comparison exists because a periodical's issue
