@@ -225,6 +225,30 @@ def collection_series_name(title):
     return name.rstrip(" -–—:") if name and name != plain else None
 
 
+_BRACKETED_ISSUE_RANGE = re.compile(
+    r"(?P<open>[\[(])\s*#?0*(?P<first>[1-9][0-9]{0,2})\s*[-–]\s*#?0*(?P<last>[1-9][0-9]{0,2})\s*(?P<close>[\])])"
+)
+
+
+def parse_collection_range(title):
+    """Recognize a claimed number range for verification against downloaded files."""
+    plain = parse_pack_title(title)
+    if plain or not title:
+        return plain
+    matches = list(_BRACKETED_ISSUE_RANGE.finditer(title))
+    if len(matches) != 1:
+        return None
+    match = matches[0]
+    if (match["open"], match["close"]) not in {("[", "]"), ("(", ")")}:
+        return None
+    series = _PARENTHESIZED.sub(" ", title[: match.start()]).strip(" ._-–—")
+    trailing = _PARENTHESIZED.sub(" ", title[match.end() :]).strip(" ._-–—")
+    first, last = int(match["first"]), int(match["last"])
+    if not series or trailing or first >= last:
+        return None
+    return {"series": series, "issues": f"{first}-{last}", "kind": "issue"}
+
+
 def pack_shaped(title):
     """Cheap gate: could this title be any kind of pack release?
 
