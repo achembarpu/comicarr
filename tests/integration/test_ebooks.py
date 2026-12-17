@@ -976,7 +976,7 @@ def test_comic_search_falls_back_to_a_verified_english_graphic_edition(isolated,
     from sqlalchemy import select
 
     from comicarr.app.core.tables import comics, issues
-    from comicarr.app.metadata import openlibrary_comics
+    from comicarr.app.metadata import gcd, openlibrary_comics
     from comicarr.app.search import mb
 
     base = "https://openlibrary.org"
@@ -992,6 +992,7 @@ def test_comic_search_falls_back_to_a_verified_english_graphic_edition(isolated,
         "editions": {"docs": [{"key": f"/books/{edition}", "title": "Tintin in Tibet", "language": ["eng"]}]},
     }
     unrelated = dict(documented, key="/works/OL9999W", subject_key=["fiction"])
+    monkeypatch.setattr(gcd, "search", lambda *_args, **_kwargs: {"pagination": {"total": 0}})
     monkeypatch.setattr(mb, "findComic", lambda *_args, **_kwargs: {"results": []})
     comics_root = tmp_path / "graphic-library"
     comics_root.mkdir()
@@ -1021,3 +1022,75 @@ def test_comic_search_falls_back_to_a_verified_english_graphic_edition(isolated,
     assert tracked["ContentType"] == "comic" and tracked["MetadataSource"] == "openlibrary"
     entries = db.select_all(select(issues).where(issues.c.ComicID == identifier))
     assert [(entry["Issue_Number"], entry["IssueName"]) for entry in entries] == [("1", "Tintin in Tibet")]
+
+
+def test_public_comic_series_adds_original_issues_and_preserves_holdings_on_refresh(isolated, monkeypatch, tmp_path):
+    from sqlalchemy import select
+
+    from comicarr.app.core.tables import comics, issues
+    from comicarr.app.metadata import gcd
+    from comicarr.app.search import mb
+
+    monkeypatch.setattr(mb, "findComic", lambda *_args, **_kwargs: {"results": []})
+    gcd._get.cache_clear()
+    monkeypatch.setattr(gcd, "_cooldown_until", 0)
+    root = tmp_path / "comics"
+    root.mkdir()
+    series = {
+        "id": 5172,
+        "name": "Example Serial",
+        "year_began": 1986,
+        "publisher": {"name": "Example Press"},
+        "issue_count": 4,
+    }
+    names = [(71, "1"), (72, "1 [2nd Printing]"), (73, "2"), (74, "3")]
+    originals = [
+        {"id": issue_id, "series": {"id": 5172}, "number": number, "on_sale_date": "1986-05-13", "variant_of": None}
+        for issue_id, number in names
+    ]
+    first_page = gcd.BASE + "/issues/"
+    next_page = first_page + "?series=5172&variant_of=false&page=2"
+    with responses.RequestsMock() as mock:
+        mock.get(gcd.BASE + "/series/", json={"count": 1, "next": None, "results": [series]})
+        mock.get(gcd.BASE + "/series/5172/", json={**series, "active_issue_ids": [71, 72, 73, 74, 75]})
+        mock.get(
+            first_page,
+            match=[
+                responses.matchers.query_param_matcher({"series": "5172", "variant_of": "false", "page_size": "200"})
+            ],
+            json={"count": 4, "next": next_page, "results": originals[:2]},
+        )
+        page2 = mock.get(next_page, json={"count": 4, "next": None, "results": originals[2:3]})
+
+        for query in ("Example Serial", "https://www.comics.org/series/5172/"):
+            found = isolated.api.post("/api/search/comics", json={"name": query})
+            assert found.status_code == 200 and found.json()["results"][0]["comicid"] == "gcd-5172"
+            assert found.json()["results"][0]["metadata_source"] == "gcd"
+        payload = {"id": "gcd-5172", "folder": str(root / "Example Serial")}
+        incomplete = isolated.api.post("/api/search/add", json=payload)
+        assert not incomplete.is_success
+        assert db.select_one(select(comics).where(comics.c.ComicID == "gcd-5172")) is None
+
+        mock.remove(page2)
+        mock.get(next_page, json={"count": 4, "next": None, "results": originals[2:]})
+        gcd._get.cache_clear()
+        added = isolated.api.post("/api/search/add", json=payload)
+        assert added.is_success and added.json()["success"], added.text
+        tracked = isolated.api.get("/api/series/gcd-5172").json()
+        assert tracked["comic"][0]["Total"] == 3
+        assert tracked["providerLinks"][0]["url"] == "https://www.comics.org/series/5172/"
+        assert sorted((row["number"], row["id"]) for row in tracked["issues"]) == [
+            ("1", "gcd-71"),
+            ("2", "gcd-73"),
+            ("3", "gcd-74"),
+        ]
+        db.upsert("issues", {"Status": "Downloaded", "Location": "held.cbz"}, {"IssueID": "gcd-71"})
+        db.upsert("comics", {"Have": 1, "Status": "Paused"}, {"ComicID": "gcd-5172"})
+        from comicarr.app.series import service as series_service
+
+        assert series_service.refresh_comic(SimpleNamespace(), "gcd-5172")["success"]
+        state = db.select_one(select(comics).where(comics.c.ComicID == "gcd-5172"))
+        held = db.select_one(select(issues).where(issues.c.IssueID == "gcd-71"))
+        assert (state["Have"], state["Status"]) == (1, "Paused")
+        assert (held["Location"], held["Status"]) == ("held.cbz", "Downloaded")
+    gcd._get.cache_clear()

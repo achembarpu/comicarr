@@ -118,7 +118,7 @@ class SeriesStatusChange(BaseModel):
     changed: bool = Field(description="False when the series already had this status.")
 
 
-Provider = Literal["comicvine", "metron", "mangadex", "myanimelist"]
+Provider = Literal["comicvine", "metron", "gcd", "mangadex", "myanimelist"]
 
 
 class SeriesAdded(BaseModel):

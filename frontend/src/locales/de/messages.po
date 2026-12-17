@@ -8788,6 +8788,10 @@ msgid "Searched for {label}"
 msgstr "Nach {label} gesucht"
 
 #: src/pages/SearchPage.tsx
+msgid "Searched Grand Comics Database"
+msgstr ""
+
+#: src/pages/SearchPage.tsx
 msgid "Searched MangaDex"
 msgstr "MangaDex durchsucht"
 

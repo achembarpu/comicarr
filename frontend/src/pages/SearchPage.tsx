@@ -229,9 +229,13 @@ export default function SearchPage() {
   const providerNote =
     searchMode === "manga"
       ? t`Searched MangaDex`
-      : searchResults.some((result) => result.metadata_source === "openlibrary")
-        ? t`Searched Open Library`
-        : t`Searched ComicVine and Metron`;
+      : searchResults.some((result) => result.metadata_source === "gcd")
+        ? t`Searched Grand Comics Database`
+        : searchResults.some(
+              (result) => result.metadata_source === "openlibrary",
+            )
+          ? t`Searched Open Library`
+          : t`Searched ComicVine and Metron`;
 
   return (
     <PageShell scroll="own" className="overflow-hidden">

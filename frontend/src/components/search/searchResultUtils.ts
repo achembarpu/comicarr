@@ -2,6 +2,7 @@ import type { SearchResult } from "@/types";
 
 export const SOURCE_LABELS: Record<string, string> = {
   comicvine: "CV",
+  gcd: "GCD",
   metron: "Metron",
   mangadex: "MangaDex",
   mal: "MAL",
