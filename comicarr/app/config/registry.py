@@ -351,7 +351,7 @@ _KEYS: tuple[ConfigKey, ...] = (
     ConfigKey("POST_PROCESSING", bool, "PostProcess", True),
     ConfigKey("FILE_OPTS", str, "PostProcess", "move"),
     ConfigKey("SNATCHEDTORRENT_NOTIFY", bool, "PostProcess", False),
-    ConfigKey("LOCAL_TORRENT_PP", bool, "PostProcess", False),
+    ConfigKey("LOCAL_TORRENT_PP", bool, "PostProcess", False, readable=True, writable=True),
     ConfigKey("ENABLE_EXTRA_SCRIPTS", bool, "PostProcess", False),
     ConfigKey("ES_SHELL_LOCATION", str, "PostProcess", None),
     ConfigKey("EXTRA_SCRIPTS", str, "PostProcess", None),

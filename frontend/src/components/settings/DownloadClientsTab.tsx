@@ -80,6 +80,7 @@ const CLIENT_FIELDS: Partial<Record<string, Array<keyof WritableConfig>>> = {
     "qbittorrent_label",
     "qbittorrent_folder",
     "qbittorrent_root_routes",
+    "local_torrent_pp",
   ],
   blackhole: ["blackhole_dir"],
   watchdir: ["local_watchdir"],
@@ -471,6 +472,13 @@ function ClientFields({
           <RootRoutes
             value={str("qbittorrent_root_routes")}
             onChange={(v) => onChange("qbittorrent_root_routes", v)}
+          />
+          <SettingField
+            label={t`Automatically import completed torrents`}
+            type="checkbox"
+            checked={formData.local_torrent_pp ?? false}
+            onChange={(v) => onChange("local_torrent_pp", v as boolean)}
+            helpText={t`Comicarr copies the finished archives from the shared save path before importing. Restart Comicarr after enabling this setting.`}
           />
         </div>
       );

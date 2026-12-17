@@ -106,6 +106,7 @@ export interface ReadableConfig {
   matrix_homeserver?: string;
   matrix_room_id?: string;
   matrix_onsnatch?: boolean;
+  local_torrent_pp?: boolean;
   check_folder?: string;
   additional_check_folders?: string;
   usenet_retention?: number;
@@ -289,6 +290,7 @@ export interface WritableConfig {
   matrix_access_token?: string;
   matrix_room_id?: string;
   matrix_onsnatch?: boolean;
+  local_torrent_pp?: boolean;
   check_folder?: string;
   additional_check_folders?: string;
   usenet_retention?: number;
