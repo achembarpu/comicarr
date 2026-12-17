@@ -337,6 +337,8 @@ def monitor(item):
     digest = row.get("hash")
     if not fingerprint or not digest or row.get("downloader_type") != "qbittorrent":
         return None
+    if str(item.get("hash") or "").casefold() != str(digest).casefold():
+        return None
     snapshot = torrent_monitor.probe(digest)
     if not snapshot.get("reachable"):
         return 15
@@ -356,6 +358,9 @@ def monitor(item):
         return 5
     try:
         try:
+            current = journal.read_one(row["release_key"])
+            if not current or current.get("stage") != journal.SNATCHED or current.get("hash") != digest:
+                return None
             import_collection(row, payload, snapshot)
         except (CollectionError, PostProcessCommandError) as error:
             _failure(row, payload, str(error))

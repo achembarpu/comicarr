@@ -19,6 +19,7 @@ import pytest
 from sqlalchemy import create_engine, select
 
 from comicarr.app.acquisition import maintenance
+from comicarr.app.activity import service as activity_service
 from comicarr.app.core import db, runtime
 from comicarr.app.core.context import AppContext
 from comicarr.app.core.tables import comics, issues, metadata
@@ -543,7 +544,17 @@ def test_video_releases_are_ignored(title, expected):
 
 
 @pytest.mark.parametrize(
-    "scenario", ["full-run", "missing-album", "unsafe-archive", "library-conflict", "short-title", "review", "disabled"]
+    "scenario",
+    [
+        "full-run",
+        "missing-album",
+        "unsafe-archive",
+        "library-conflict",
+        "short-title",
+        "review",
+        "disabled",
+        "cancelled",
+    ],
 )
 def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scenario):
     monkeypatch.setattr(runtime.current(), "acquisition_workers_blocked", False)
@@ -607,6 +618,7 @@ def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scena
                 ComicID="series-1",
                 ComicName=series_name,
                 ComicYear="2024",
+                ComicPublisher="Example Press",
                 ComicName_Filesafe=series_name,
                 Type="Print",
                 AllowPacks="0" if scenario == "disabled" else None,
@@ -661,6 +673,11 @@ def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scena
         return {"hash": "a" * 40, "name": release_title}
 
     monkeypatch.setattr(search, "get_http_session", lambda **_kwargs: SimpleNamespace(get=provider_search))
+
+    def fail_on_search_exception(details):
+        pytest.fail(details["traceback"])
+
+    monkeypatch.setattr(search.configured, "log_that_exception", fail_on_search_exception)
     monkeypatch.setattr(search, "last_run_check", lambda **_kwargs: {})
     monkeypatch.setattr(search, "_indexer_cooldowns", {})
     monkeypatch.setattr(search_service, "block_provider_check", lambda *_args, **_kwargs: False)
@@ -725,6 +742,34 @@ def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scena
     duplicate = interactive.start_search(ctx, entity_type="series", entity_id="series-1", mode=mode, **actor)
     duplicate_session = interactive.read_session(library, session_id=duplicate["session_id"], **actor)
     assert duplicate_session["candidates"][0]["verdict"]["reason_code"] == "blocked.collection_in_progress"
+
+    if scenario == "cancelled":
+        stale = runtime.current().snatched_queue.get_nowait()
+        assert activity_service.cancel_in_flight("journal", release_key=release_key)["state"] == journal.CANCELLED
+        releases.append(
+            {
+                **releases[0],
+                "title": "Example Series Complete (2024) Example Press Comics",
+                "downloadUrl": release_url.replace("/3/download", "/8/download"),
+                "guid": "https://second-tracker.test/release/example",
+            }
+        )
+        retry = interactive.start_search(ctx, entity_type="series", entity_id="series-1", mode=mode, **actor)
+        alternatives = interactive.read_session(library, session_id=retry["session_id"], **actor)["candidates"]
+        assert any(item["verdict"]["reason_code"] == "blocked.collection_cancelled" for item in alternatives)
+        match = next(item for item in alternatives if item["verdict"]["reason_code"] == "accepted.collection")
+        assert "Example Press Comics" in match["candidate"]["title"]
+        grab = interactive.grab_candidate(
+            ctx, session_id=retry["session_id"], candidate_id=match["candidate_id"], **actor
+        )
+        assert grab["success"], grab
+        assert journal.read_one(release_key)["stage"] == journal.SNATCHED
+        assert collections.monitor(dict(stale, hash="b" * 40)) is None
+        assert not series_root.exists()
+        runtime.current().snatched_queue.put("exit")
+        download_service.worker_main(runtime.current().snatched_queue)
+        assert journal.read_one(release_key)["stage"] == journal.POST_PROCESSED
+        return
 
     # Simulate losing the in-memory work item when Comicarr restarts.
     runtime.current().snatched_queue.get_nowait()

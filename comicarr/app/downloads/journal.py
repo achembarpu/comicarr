@@ -469,13 +469,22 @@ def _try_reset_terminal_attempt(conn, key, stage, new_rank, upd_values):
 
     previous_row = conn.execute(select(pipeline_journal).where(pipeline_journal.c.release_key == key)).fetchone()
     previous = previous_row._mapping.get("stage") if previous_row is not None else None
+    allow_collection_cancelled = (
+        previous == CANCELLED
+        and stage == RESERVED
+        and bool(load_payload(previous_row._mapping.get("payload_json")).get("collection_fingerprint"))
+    )
     allow_post_processed = previous == POST_PROCESSED and not _library_holds_issue(
         conn, previous_row._mapping.get("issueid") if previous_row is not None else None
     )
     reset = conn.execute(
         update(pipeline_journal)
         .where(pipeline_journal.c.release_key == key)
-        .where(_supersedable_terminal_predicate(allow_post_processed=allow_post_processed))
+        .where(
+            _supersedable_terminal_predicate(
+                allow_post_processed=allow_post_processed, allow_collection_cancelled=allow_collection_cancelled
+            )
+        )
         .values(fail_reason=None, status=None, hash=None, **upd_values)
     )
     if reset.rowcount:
@@ -487,7 +496,7 @@ def _try_reset_terminal_attempt(conn, key, stage, new_rank, upd_values):
     return False
 
 
-def _supersedable_terminal_predicate(*, allow_post_processed=False):
+def _supersedable_terminal_predicate(*, allow_post_processed=False, allow_collection_cancelled=False):
     """SQL for "this terminal row may be superseded by a fresh re-snatch"."""
 
     clauses = [
@@ -499,6 +508,8 @@ def _supersedable_terminal_predicate(*, allow_post_processed=False):
     ]
     if allow_post_processed:
         clauses.append(pipeline_journal.c.stage == POST_PROCESSED)
+    if allow_collection_cancelled:
+        clauses.append(pipeline_journal.c.stage == CANCELLED)
     return or_(*clauses)
 
 
@@ -592,7 +603,10 @@ def _apply_transition(conn, key, stage, new_rank, fields, payload, when):
         return False
     new_attempt = (
         existing_row is not None
-        and _is_supersedable_terminal(existing_row._mapping, conn=conn)
+        and (
+            _is_supersedable_terminal(existing_row._mapping, conn=conn)
+            or (collection_reservation and existing_row._mapping.get("stage") == CANCELLED)
+        )
         and stage in _RESNATCH_STAGES
     )
     if new_attempt:

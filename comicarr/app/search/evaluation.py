@@ -44,6 +44,7 @@ _REASON_DEFINITIONS = {
     "accepted.issue": ("Accepted issue match", False, "accepted"),
     "accepted.collection": ("Collection coverage will be checked after download", False, "accepted"),
     "blocked.collection_in_progress": ("This series already has a collection download in progress", False, "blocked"),
+    "blocked.collection_cancelled": ("This collection attempt was cancelled", False, "blocked"),
     "blocked.collection_failed": ("This release already failed collection verification", False, "blocked"),
     "accepted.pack": ("Accepted pack match", False, "accepted"),
     "ignored.search_word": ("Contains a configured ignored word", True, "rejected"),
@@ -465,9 +466,11 @@ class EvaluationSession:
         if info.get("smode") in {"want_ann", "story_arc"}:
             return None, None
         from comicarr.app.downloads import collections, journal
-        from comicarr.app.search.packs import collection_series_name, parse_collection_range
+        from comicarr.app.search.packs import collection_series_name, complete_series_label, parse_collection_range
 
         label = collection_series_name(title)
+        if info.get("verify_collection") and not label:
+            label = complete_series_label(title, info.get("collection_publisher"))
         names = (match_name, info.get("collection_canonical_name") or match_name)
         labeled = label and any(series_titles_match(label, name) for name in names)
         numbered = parse_collection_range(title) if not label and info.get("verify_collection") else None
@@ -507,9 +510,12 @@ class EvaluationSession:
         identity = entry.get("id") if not prowlarr.is_download_link(entry["link"]) else None
         identity = identity or generate_id(provider, entry["link"], info["ComicName"], guid=entry.get("id"))
         release_id = collections.candidate_id(provider.get("id"), identity)
-        previous = journal.load_payload(prior.get("payload_json"))
-        if prior.get("stage") == journal.FAILED and previous.get("collection_release_id") == release_id:
-            self._reject("blocked.collection_failed")
+        previous = journal.load_payload(prior.get("payload_json")) or {}
+        if previous.get("collection_release_id") == release_id:
+            if prior.get("stage") == journal.FAILED:
+                self._reject("blocked.collection_failed")
+            if prior.get("stage") == journal.CANCELLED:
+                self._reject("blocked.collection_cancelled")
         return {
             "series": match_name,
             "issues": full_range,
