@@ -59,11 +59,12 @@ PASS_THROUGH_WRITERS = frozenset(
         ("comicarr/app/attention/_recording.py", "record"),
         ("comicarr/app/attention/_recording.py", "_record_on_connection"),
         ("comicarr/app/downloads/failed.py", "terminalize_failed_download"),
+        ("comicarr/app/downloads/failed.py", "retry_acquisition"),
         ("comicarr/app/downloads/postprocessing.py", "_quarantine"),
     }
 )
 
-MARK_ATTRS = frozenset({"Failure", "ManualReview", "mark_failed", "mark_manual_review"})
+MARK_ATTRS = frozenset({"Failure", "ManualReview", "mark_failed", "mark_manual_review", "retry_acquisition"})
 
 # Parameter names that indicate a pass-through body (the enclosing function
 # is the allowlisted writer; callers supply the literal).
@@ -233,7 +234,7 @@ def _reason_arg(node: ast.Call, attr: str) -> ast.AST | None:
             if kw.arg == "reason":
                 return kw.value
         return None
-    if attr == "mark_failed":
+    if attr in {"mark_failed", "retry_acquisition"}:
         if len(node.args) >= 2:
             return node.args[1]
         for kw in node.keywords:
