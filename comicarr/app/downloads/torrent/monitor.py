@@ -30,6 +30,7 @@ idiom silently treats a dead client as connected. Everything here routes through
 import os
 import shutil
 import tempfile
+import time
 from pathlib import Path
 
 from comicarr.app.core import logger, runtime
@@ -216,12 +217,56 @@ def _probe_qbittorrent(torrent_hash):
         ratio=entry.get("ratio"),
         time_started=entry.get("added_on"),
     )
+    result["state"] = entry.get("state")
+    result["last_activity"] = entry.get("last_activity")
+    result["download_speed"] = entry.get("dlspeed")
     result["complete_files"] = [
         _join(folder, member["name"])
         for member in members
         if member.get("progress") == 1 and member.get("priority") != 0
     ]
     return result
+
+
+def fail_over_stalled_qbittorrent(row, snapshot, *, now=None):
+    """Fail over after the client reports an idle, started torrent past its deadline."""
+    config = runtime.current().config
+    minutes = getattr(config, "TORRENT_STALL_MINUTES", 0)
+    if (
+        not minutes
+        or not getattr(config, "FAILED_AUTO", False)
+        or snapshot.get("client") != "qbittorrent"
+        or snapshot.get("completed")
+        or snapshot.get("state") not in {"downloading", "stalledDL", "metaDL", "forcedDL", "forcedMetaDL"}
+        or snapshot.get("download_speed")
+        or not row
+        or row.get("stage") != "snatched"
+        or row.get("downloader_type") != "qbittorrent"
+        or not row.get("hash")
+    ):
+        return False
+    added = snapshot.get("time_started")
+    active = snapshot.get("last_activity")
+    if not isinstance(added, (int, float)) or added <= 0 or not isinstance(active, (int, float)):
+        return False
+    if (time.time() if now is None else now) - max(added, active) < minutes * 60:
+        return False
+
+    from comicarr.app.downloads.failed import retry_acquisition
+    from comicarr.app.downloads.torrent.clients import qbittorrent
+
+    if not retry_acquisition(row, "torrent_stalled"):
+        return False
+    client = qbittorrent.TorrentClient()
+    connection = normalize_connection_result(
+        client.connect(config.QBITTORRENT_HOST, config.QBITTORRENT_USERNAME, config.QBITTORRENT_PASSWORD)
+    )
+    if not (isinstance(connection, dict) and connection.get("status") is False):
+        try:
+            client.stop_torrent(row["hash"])
+        except Exception as error:
+            logger.warn("[TORRENT-MONITOR] Could not stop a retired qBittorrent job: %s", type(error).__name__)
+    return True
 
 
 def _probe_transmission(torrent_hash):

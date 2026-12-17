@@ -10,6 +10,7 @@
 """Evaluation contracts with the real filename parser and library database."""
 
 import json
+from pathlib import Path
 from queue import Queue
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
@@ -829,3 +830,245 @@ def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scena
             runtime.current().snatched_queue.put("exit")
             download_service.worker_main(runtime.current().snatched_queue)
             assert journal.read_one(release_key)["stage"] == journal.POST_PROCESSED
+
+
+@pytest.mark.parametrize("full_run", [True, False])
+def test_sab_download_verifies_numbered_gcd_issues(library, tmp_path, monkeypatch, full_run):
+    from zipfile import ZipFile
+
+    from comicarr.app.downloads import postprocessing
+
+    monkeypatch.setattr(maintenance, "get_engine", lambda: library)
+
+    config = runtime.current().config
+    config.POST_PROCESSING = True
+    config.SAB_CLIENT_POST_PROCESSING = True
+    config.NZB_DOWNLOADER = 0
+    config.SAB_DIRECTORY = str(tmp_path / "completed")
+    config.DESTINATION_DIR = str(tmp_path / "library")
+    config.FAILED_AUTO = False
+    source = Path(config.SAB_DIRECTORY) / "job"
+    target = Path(config.DESTINATION_DIR) / "Example Series (1986)"
+    source.mkdir(parents=True)
+    target.parent.mkdir()
+    wanted = list(range(1, 13)) if full_run else [5]
+    for number in wanted:
+        with ZipFile(source / f"Example Series {number:03d} (1987) (Digital) (Example).cbz", "w") as archive:
+            archive.writestr("page.jpg", b"\xff\xd8\xffimage data")
+
+    comic_id = "gcd-3172"
+    with library.begin() as conn:
+        conn.execute(
+            comics.insert().values(
+                ComicID=comic_id,
+                ComicName="Example Series",
+                ComicLocation=str(target),
+                Status="Active",
+                ComicYear="1986",
+                Total=12,
+                Have=0,
+                Type="Print",
+            )
+        )
+        conn.execute(
+            issues.insert(),
+            [
+                {
+                    "ComicID": comic_id,
+                    "IssueID": f"gcd-{41000 + number}",
+                    "Issue_Number": str(number),
+                    "Int_IssueNumber": 1000 * number,
+                    "Status": "Wanted",
+                    "IssueName": f"Chapter {number}",
+                }
+                for number in range(1, 13)
+            ],
+        )
+    issue_id = "gcd-41005"
+    assert maintenance.ensure_acquisition_schema(library).ready
+    payload = {
+        "comicid": comic_id,
+        "issueid": issue_id,
+        "nzo_id": "job-id",
+        "nzb_name": "Example Series",
+        "nzb_folder": str(source),
+        "id": "test-provider-id",
+    }
+    if full_run:
+        payload["collection_fingerprint"] = collections.tracked_collection(comic_id)[2]
+        payload["collection_release_id"] = "test-pack"
+    key = collections.release_key(comic_id) if full_run else issue_id + "|test"
+    assert journal.record_transition(
+        key,
+        journal.DOWNLOADED,
+        payload=payload,
+        issueid=issue_id,
+        downloader_type="sabnzbd",
+        provider="Example Newznab",
+        nzbname="Example Series",
+    )
+
+    result = postprocessing.run(recovery.pp_item_from_row(journal.read_one(key), payload))
+    assert result.outcome == postprocessing.COMPLETED
+    assert journal.read_one(key)["stage"] == journal.POST_PROCESSED
+    with library.connect() as conn:
+        imported = conn.execute(
+            select(issues.c.Issue_Number, issues.c.Location).where(
+                issues.c.ComicID == comic_id, issues.c.Status == "Downloaded"
+            )
+        ).all()
+        assert conn.scalar(select(comics.c.Have).where(comics.c.ComicID == comic_id)) == len(wanted)
+    assert sorted(int(number) for number, _ in imported) == wanted
+    assert all((target / name).is_file() for _, name in imported)
+    assert len(list(source.glob("*.cbz"))) == len(wanted)
+
+
+def test_torrent_stall_retires_release_and_wants_another_source(library, monkeypatch):
+    from comicarr.app.acquisition.maintenance import ensure_acquisition_schema
+    from comicarr.app.core.tables import failed
+    from comicarr.app.downloads.torrent import monitor
+    from comicarr.app.downloads.torrent.clients import qbittorrent
+    from comicarr.app.search import commands
+
+    config = runtime.current().config
+    config.TORRENT_STALL_MINUTES = 15
+    config.FAILED_AUTO = True
+    config.QBITTORRENT_HOST = "http://qbittorrent.test"
+    config.QBITTORRENT_USERNAME = "test-user"
+    config.QBITTORRENT_PASSWORD = "test-password"
+    assert ensure_acquisition_schema(library).ready
+    digest = "d" * 40
+    with library.begin() as conn:
+        conn.execute(comics.insert().values(ComicID="series-1", ComicName="Example Series", Status="Active"))
+        conn.execute(issues.update().where(issues.c.IssueID == "i1").values(Status="Snatched"))
+    assert journal.record_transition(
+        "i1|Prowlarr",
+        journal.SNATCHED,
+        payload={"comicid": "series-1", "issueid": "i1", "id": "tracker-item"},
+        issueid="i1",
+        downloader_type="qbittorrent",
+        provider="Prowlarr",
+        nzbname="Example Series 001",
+        hash=digest,
+    )
+    retries = []
+    stopped = []
+    monkeypatch.setattr(commands, "enqueue_failed_download_retry", lambda item: retries.append(item["issueid"]))
+    monkeypatch.setattr(
+        qbittorrent,
+        "TorrentClient",
+        lambda: SimpleNamespace(connect=lambda *_: True, stop_torrent=stopped.append),
+    )
+    row = journal.read_one("i1|Prowlarr")
+    snapshot = {
+        "client": "qbittorrent",
+        "completed": False,
+        "state": "metaDL",
+        "time_started": 100,
+        "last_activity": 100,
+        "download_speed": 0,
+    }
+    assert not monitor.fail_over_stalled_qbittorrent(row, snapshot, now=999)
+    assert not monitor.fail_over_stalled_qbittorrent(row, dict(snapshot, state="stoppedDL"), now=1000)
+    assert not monitor.fail_over_stalled_qbittorrent(row, dict(snapshot, download_speed=100), now=1000)
+    assert monitor.fail_over_stalled_qbittorrent(row, snapshot, now=1000)
+    assert not monitor.fail_over_stalled_qbittorrent(journal.read_one("i1|Prowlarr"), snapshot, now=1001)
+    assert journal.read_one("i1|Prowlarr")["fail_reason"] == "torrent_stalled"
+    assert stopped == [digest]
+    assert retries == ["i1"]
+    with library.connect() as conn:
+        assert conn.scalar(select(failed.c.ID)) == "tracker-item"
+        assert conn.scalar(select(issues.c.Status).where(issues.c.IssueID == "i1")) == "Wanted"
+
+
+def test_reject_unseeded_torrent_only_when_automatic_filter_is_enabled():
+    candidate = entry(seeders=0, site="Prowlarr")
+    settings = info(
+        nzbprov="torznab: Prowlarr",
+        provider_stat={"type": "torznab", "id": 202, "active": True, "hits": 0},
+        skip_unseeded=True,
+    )
+    [result] = EvaluationSession().evaluate([candidate], settings).evaluations
+    assert result.verdict["reason_code"] == "rejected.no_seeders"
+
+
+def test_sab_missing_parts_fail_over_after_restart(library, monkeypatch):
+    from comicarr.app.core.tables import failed
+    from comicarr.app.search import commands, providers
+
+    config = runtime.current().config
+    config.FAILED_AUTO = True
+    config.TORRENT_STALL_MINUTES = 15
+    config.ENABLE_PROWLARR = True
+    config.ENABLE_TORRENT_SEARCH = True
+    config.PROWLARR_USENET = True
+    config.PROWLARR_HOST = "http://prowlarr.test"
+    config.PROWLARR_APIKEY = "test-key"
+    assert [candidate.kind for candidate in providers.effective_provider_plan(config)] == ["newznab", "torznab"]
+    assert maintenance.ensure_acquisition_schema(library).ready
+    with library.begin() as conn:
+        conn.execute(comics.insert().values(ComicID="series-1", ComicName="Example Series", Status="Active"))
+        conn.execute(issues.update().where(issues.c.IssueID == "i1").values(Status="Snatched"))
+
+    key = "i1|Prowlarr Usenet"
+    assert journal.record_transition(
+        key,
+        journal.SNATCHED,
+        payload={"comicid": "series-1", "issueid": "i1", "id": "nzb-item", "nzo_id": "sab-job"},
+        issueid="i1",
+        downloader_type="sabnzbd",
+        provider="Prowlarr (Usenet)",
+        nzbname="Example Series 001",
+    )
+    retries = []
+    monkeypatch.setattr(commands, "enqueue_failed_download_retry", lambda item: retries.append(item["issueid"]))
+    probes = {"sabnzbd": lambda _row: {"status": "failed_in_sab", "nzo_id": "sab-job"}}
+    assert recovery._resolve_row(journal.read_one(key), probes=probes) == "sab-failed-researching"
+    assert journal.read_one(key)["fail_reason"] == "sab_release_failed"
+    assert retries == ["i1"]
+    with library.connect() as conn:
+        assert conn.scalar(select(failed.c.ID)) == "nzb-item"
+        assert conn.scalar(select(issues.c.Status).where(issues.c.IssueID == "i1")) == "Wanted"
+
+
+def test_usenet_numbered_digital_pack_is_a_verified_collection_candidate(library):
+    with library.begin() as conn:
+        conn.execute(
+            comics.insert().values(
+                ComicID="series-1",
+                ComicName="Example Series",
+                ComicYear="2024",
+                Status="Active",
+                Total=3,
+            )
+        )
+    settings = info(
+        nzbprov="newznab: Prowlarr (Usenet)",
+        tmpprov="Prowlarr (Usenet)",
+        verify_collection=True,
+        provider_stat={"type": "newznab", "id": 203, "active": True, "hits": 0},
+    )
+    from comicarr.app.search import prowlarr
+
+    [release] = prowlarr.entries_from_response(
+        json.dumps(
+            [
+                {
+                    "title": "Example Series Digital Rips 1-3",
+                    "protocol": "usenet",
+                    "downloadUrl": "http://prowlarr.test:9696/3/download?apikey=fixture&link=sample",
+                    "guid": "test-provider-id",
+                    "publishDate": "2024-01-10T12:00:00Z",
+                    "size": 104857600,
+                    "indexer": "Example Indexer",
+                }
+            ]
+        ),
+        protocol="usenet",
+    )
+    [result] = EvaluationSession(review=True).evaluate([release], settings).evaluations
+    if result.exception:
+        raise result.exception
+    assert result.verdict["reason_code"] == "accepted.collection"
+    assert result.candidate["source_kind"] == "usenet"
+    assert result._handoff["collection_fingerprint"] == collections.tracked_collection("series-1")[2]

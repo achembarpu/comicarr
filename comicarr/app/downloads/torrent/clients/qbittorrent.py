@@ -81,6 +81,9 @@ class TorrentClient(object):
         """Torrents whose info hash is in ``hashes`` (one hash, or several joined by ``|``)."""
         return [dict(t) for t in self.client.torrents_info(torrent_hashes=str(hashes).lower())]
 
+    def stop_torrent(self, torrent_hash):
+        self.client.torrents_stop(torrent_hashes=torrent_hash.lower())
+
     def torrent_files(self, hash):
         return [dict(f) for f in self.client.torrents_files(torrent_hash=hash.lower())]
 

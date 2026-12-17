@@ -22,7 +22,7 @@ from zipfile import BadZipFile, ZipFile, ZipInfo
 
 from rarfile import Error as RarError
 from rarfile import RarFile
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from comicarr.app.attention import Failure, ManualReview, record
 from comicarr.app.common.library_roots import is_strict_library_descendant
@@ -33,7 +33,7 @@ from comicarr.app.common.strings import filesafe
 from comicarr.app.core import db, runtime
 from comicarr.app.core.tables import comics, issues
 from comicarr.app.downloads import journal
-from comicarr.app.downloads.pp_commands import PostProcessCommandError, validate_mapped_path
+from comicarr.app.downloads.pp_commands import PostProcessCommandError, safe_walk, validate_mapped_path
 from comicarr.app.manga.manga_parser import strip_trailing_tags
 from comicarr.app.search.packs import collection_short_title, pack_search_enabled
 
@@ -51,10 +51,18 @@ class CollectionError(ValueError):
     """The release cannot be proven to be the requested collection."""
 
 
-def enabled(config):
+def enabled(config, provider_type="torznab"):
+    if not getattr(config, "POST_PROCESSING", False):
+        return False
+    if provider_type == "newznab":
+        return (
+            str(getattr(config, "NZB_DOWNLOADER", "")) == "0"
+            and bool(getattr(config, "SAB_CLIENT_POST_PROCESSING", False))
+            and bool(getattr(config, "SAB_DIRECTORY", None))
+        )
     return (
-        getattr(config, "ENABLE_TORRENTS", False)
-        and getattr(config, "POST_PROCESSING", False)
+        provider_type == "torznab"
+        and getattr(config, "ENABLE_TORRENTS", False)
         and str(getattr(config, "TORRENT_DOWNLOADER", "")) == "5"
         and bool(getattr(config, "QBITTORRENT_FOLDER", None))
         and runtime.current().os_detect != "Windows"
@@ -132,7 +140,7 @@ def _album_matcher(rows, series_name):
     return match
 
 
-def _member_map(snapshot, rows, series_name):
+def _member_map(snapshot, rows, series_name, expected=None):
     root = validate_mapped_path(snapshot.get("folder"))
     paths = snapshot.get("complete_files") or []
     if len(snapshot.get("files") or []) > MAX_FILES:
@@ -169,7 +177,8 @@ def _member_map(snapshot, rows, series_name):
                 break
     if set(archives).intersection(folders):
         raise CollectionError("An album appears as both an archive and loose pages.")
-    missing = sorted(set(range(1, len(rows) + 1)) - archives.keys() - folders.keys())
+    expected = expected if expected is not None else set(range(1, len(rows) + 1))
+    missing = sorted(expected - archives.keys() - folders.keys())
     if missing:
         detail = ", ".join(map(str, missing[:12]))
         raise CollectionError(f"Collection missing albums {detail} ({len(missing)} missing).")
@@ -267,10 +276,47 @@ def import_collection(row, payload, snapshot):
     if not tracked or tracked[2] != payload["collection_fingerprint"]:
         raise CollectionError("The tracked collection changed since it was grabbed.")
     series, records, _signature = tracked
+    archives, folders = _member_map(snapshot, records, series["ComicName"])
+    _install_members(row, payload, series, records, archives, folders)
+
+
+def import_sab_download(row, payload, source):
+    """Import a job-correlated issue or run from the configured SAB staging directory."""
+    tracked = tracked_collection(payload["comicid"])
+    if not tracked:
+        raise CollectionError("The tracked run has no complete numbered issue ledger.")
+    series, records, signature = tracked
+    fingerprint = payload.get("collection_fingerprint")
+    if fingerprint and fingerprint != signature:
+        raise CollectionError("The tracked collection changed since it was grabbed.")
+
+    root = validate_mapped_path(source, roots=[runtime.current().config.SAB_DIRECTORY])
+    staging = Path(runtime.current().config.SAB_DIRECTORY).resolve()
+    if not root.is_dir() or root == staging:
+        raise CollectionError("SABnzbd did not report a separate completed-job folder.")
+    paths = []
+    for directory, _, filenames in safe_walk(root):
+        if len(paths) + len(filenames) > MAX_FILES:
+            raise CollectionError("The downloader file list exceeds the collection limit.")
+        paths.extend(str(Path(directory) / filename) for filename in filenames)
+    snapshot = {"folder": str(root), "complete_files": paths, "files": paths}
+    if not fingerprint:
+        selected = [record for record in records if str(record["IssueID"]) == str(row["issueid"])]
+        if len(selected) != 1 or sum(Path(path).suffix.casefold() in _ARCHIVES for path in paths) != 1:
+            raise CollectionError("The completed job does not contain one identifiable issue.")
+        expected = {int(selected[0]["Issue_Number"])}
+        archives, folders = _member_map(snapshot, records, series["ComicName"], expected)
+        _install_members(row, payload, series, selected, archives, folders)
+        return
+    archives, folders = _member_map(snapshot, records, series["ComicName"])
+    _install_members(row, payload, series, records, archives, folders)
+
+
+def _install_members(row, payload, series, records, archives, folders):
+    comic_id = series["ComicID"]
     root = Path(series.get("ComicLocation") or "")
     if root.resolve() != root or not is_strict_library_descendant(root, runtime.current().config):
         raise CollectionError("The collection destination is outside the configured library.")
-    archives, folders = _member_map(snapshot, records, series["ComicName"])
     root.mkdir(parents=True, exist_ok=True)
     placements = []
     with TemporaryDirectory(prefix=".comicarr-collection-", dir=root) as work:
@@ -320,7 +366,16 @@ def import_collection(row, payload, snapshot):
                         .where(issues.c.IssueID == row_issue["IssueID"])
                         .values(Location=target.name, Status="Downloaded", ComicSize=str(target.stat().st_size))
                     )
-            conn.execute(update(comics).where(comics.c.ComicID == comic_id).values(Have=len(records)))
+            have = conn.execute(
+                select(func.count())
+                .select_from(issues)
+                .where(issues.c.ComicID == comic_id, issues.c.Status.in_(("Downloaded", "Archived")))
+            ).scalar_one()
+            conn.execute(update(comics).where(comics.c.ComicID == comic_id).values(Have=have))
+            if row.get("downloader_type") == "sabnzbd":
+                from comicarr.app.downloads._postprocess_completion import delete_anchor
+
+                delete_anchor(conn, row, payload)
             if not journal.mark_done(row["release_key"], payload=payload, conn=conn):
                 raise CollectionError("The collection download is no longer active.")
 
@@ -346,7 +401,7 @@ def monitor(item):
         _failure(row, payload, "The collection is no longer in qBittorrent.", missing=True)
         return None
     if not snapshot.get("completed"):
-        return 5
+        return None if torrent_monitor.fail_over_stalled_qbittorrent(row, snapshot) else 5
     if not snapshot.get("files"):
         attempts = item["collection_manifest_attempts"] = item.get("collection_manifest_attempts", 0) + 1
         if attempts < 4:
@@ -385,6 +440,10 @@ def monitor(item):
 
 
 def _failure(row, payload, detail, *, missing=False):
+    from comicarr.app.downloads.failed import retry_acquisition
+
+    if getattr(runtime.current().config, "FAILED_AUTO", False) and retry_acquisition(row, "collection_download_failed"):
+        return
     context = {
         "release_key": row["release_key"],
         "payload": dict(payload, fail_detail=detail),

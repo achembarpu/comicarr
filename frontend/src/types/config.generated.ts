@@ -20,6 +20,8 @@ export interface ReadableConfig {
   zero_level?: boolean;
   zero_level_n?: string;
   lowercase_filenames?: boolean;
+  failed_download_handling?: boolean;
+  failed_auto?: boolean;
   preferred_quality?: number;
   use_minsize?: boolean;
   minsize?: string;
@@ -112,10 +114,12 @@ export interface ReadableConfig {
   additional_check_folders?: string;
   usenet_retention?: number;
   nzb_downloader?: number;
+  torrent_stall_minutes?: number;
   torrent_downloader?: number;
   sab_host?: string;
   sab_category?: string;
   sab_directory?: string;
+  sab_client_post_processing?: boolean;
   sab_verify?: boolean;
   nzbget_host?: string;
   nzbget_sub?: string;
@@ -195,6 +199,8 @@ export interface WritableConfig {
   zero_level?: boolean;
   zero_level_n?: string;
   lowercase_filenames?: boolean;
+  failed_download_handling?: boolean;
+  failed_auto?: boolean;
   preferred_quality?: number;
   use_minsize?: boolean;
   minsize?: string;
@@ -297,11 +303,13 @@ export interface WritableConfig {
   additional_check_folders?: string;
   usenet_retention?: number;
   nzb_downloader?: number;
+  torrent_stall_minutes?: number;
   torrent_downloader?: number;
   sab_host?: string;
   sab_apikey?: string;
   sab_category?: string;
   sab_directory?: string;
+  sab_client_post_processing?: boolean;
   sab_verify?: boolean;
   nzbget_host?: string;
   nzbget_sub?: string;
