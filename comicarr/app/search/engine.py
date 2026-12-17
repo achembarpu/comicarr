@@ -1236,6 +1236,7 @@ def NZB_SEARCH(
         "Publisher": Publisher,
         "verify_collection": evaluator.review and collections.enabled(runtime.current().config),
         "collection_canonical_name": unaltered_ComicName if collection_alias else None,
+        "collection_publisher": Publisher,
         "manga_search": bool(manga_series_name),
         "manga_creator": Publisher if manga_series_name else None,
         "manga_chapter_volume_pass": manga_pack_pass,
@@ -1638,6 +1639,7 @@ def NZB_SEARCH(
                         elif cmloopit == 0 and not unfiltered_pass_active():
                             from comicarr.app.search.packs import (
                                 collection_series_name,
+                                complete_series_label,
                                 pack_shaped,
                                 parse_collection_range,
                             )
@@ -1650,6 +1652,7 @@ def NZB_SEARCH(
                                     is_info["verify_collection"]
                                     and (
                                         collection_series_name(entry.get("title", ""))
+                                        or complete_series_label(entry.get("title"), Publisher)
                                         or parse_collection_range(entry.get("title"))
                                     )
                                 )

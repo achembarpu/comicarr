@@ -225,6 +225,23 @@ def collection_series_name(title):
     return name.rstrip(" -–—:") if name and name != plain else None
 
 
+def complete_series_label(title, publisher=None):
+    """Match a bare Complete marker with an optional corroborated publisher."""
+    if not title:
+        return None
+    plain = re.sub(r"[\[(]\s*complete\s*[\])]", " complete ", title, flags=re.I)
+    plain = re.sub(r"\s+", " ", _PARENTHESIZED.sub(" ", plain)).strip()
+    match = re.fullmatch(r"(.+?)\s+complete(?:\s+(.+))?", plain, flags=re.I)
+    if not match:
+        return None
+    suffix = match[2]
+    if suffix and not (
+        publisher and any(series_titles_match(suffix, name) for name in (publisher, f"{publisher} Comics"))
+    ):
+        return None
+    return match[1].rstrip(" -–—:")
+
+
 _BRACKETED_ISSUE_RANGE = re.compile(
     r"(?P<open>[\[(])\s*#?0*(?P<first>[1-9][0-9]{0,2})\s*[-–]\s*#?0*(?P<last>[1-9][0-9]{0,2})\s*(?P<close>[\])])"
 )
