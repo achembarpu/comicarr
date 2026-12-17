@@ -33,6 +33,7 @@ the legacy business modules and ``comicarr.app`` without cycles.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from enum import Enum
 
@@ -67,6 +68,10 @@ def _series_id_of(series: str | Mapping | None) -> str:
     if isinstance(series, Mapping):
         return str(series.get("ComicID") or "")
     return str(series)
+
+
+def openlibrary_comic_id(series_id):
+    return re.fullmatch(r"olc-(OL[0-9]+W)-(OL[0-9]+M)", str(series_id or ""))
 
 
 def provider_of(series: str | Mapping | None) -> SeriesProvider:

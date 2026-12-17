@@ -21,6 +21,7 @@ import shutil
 import threading
 from collections.abc import Mapping
 
+import requests
 import sqlalchemy
 
 import comicarr
@@ -778,12 +779,15 @@ def _refresh_queue_contains(comic_id):
 
 def refresh_comic(ctx, comic_id):
     """Refresh comic metadata in the background."""
+    from comicarr.app.common.series_kind import openlibrary_comic_id
+    from comicarr.app.metadata import openlibrary_comics
     from comicarr.app.series import add as series_add
 
     id_list = [cid.strip() for cid in comic_id.split(",") if cid.strip()]
 
     watch = []
     already_added = []
+    catalog_albums = []
     notfound = []
 
     for cid in id_list:
@@ -793,6 +797,8 @@ def refresh_comic(ctx, comic_id):
         chkdb = series_queries.get_comic_for_refresh(cid)
         if not chkdb:
             notfound.append({"comicid": cid})
+        elif openlibrary_comic_id(cid):
+            catalog_albums.append(cid)
         elif _refresh_queue_contains(cid):
             already_added.append({"comicid": cid, "comicname": chkdb["ComicName"]})
         else:
@@ -806,6 +812,17 @@ def refresh_comic(ctx, comic_id):
 
     if notfound:
         return {"success": False, "error": "Unable to locate IDs for Refreshing: %s" % notfound}
+
+    if catalog_albums:
+        try:
+            for catalog_id in catalog_albums:
+                outcome = openlibrary_comics.refresh(catalog_id)
+                if not outcome["success"]:
+                    return outcome
+        except requests.RequestException:
+            return {"success": False, "error": "Open Library comic metadata is temporarily unavailable."}
+        if not watch:
+            return {"success": True, "message": "Open Library comic metadata refreshed"}
 
     if not watch:
         if already_added:
