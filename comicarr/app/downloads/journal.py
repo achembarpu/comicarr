@@ -246,6 +246,8 @@ def derive_release_key(item):
 _PAYLOAD_KEYS = frozenset(
     {
         "issueid",
+        "collection_fingerprint",
+        "collection_release_id",
         "comicid",
         "provider",
         "downloader_type",
@@ -298,6 +300,8 @@ _DOWNLOAD_INFO_KEYS = frozenset({"provider", "id", "nzo_id", "NZBID", "hash", "n
 _IMMUTABLE_PAYLOAD_KEYS = frozenset(
     {
         "issueid",
+        "collection_fingerprint",
+        "collection_release_id",
         "comicid",
         "provider",
         "downloader_type",
@@ -578,30 +582,32 @@ def _apply_transition(conn, key, stage, new_rank, fields, payload, when):
     existing_payload = (
         sanitize_payload(load_payload(existing_row._mapping.get("payload_json"))) if existing_row is not None else None
     )
+    collection_reservation = (
+        stage == RESERVED
+        and bool((payload or {}).get("collection_fingerprint"))
+        and bool((existing_payload or {}).get("collection_fingerprint"))
+        and payload.get("comicid") == existing_payload.get("comicid")
+    )
+    if collection_reservation and not is_terminal(existing_row._mapping.get("stage")):
+        return False
     new_attempt = (
         existing_row is not None
         and _is_supersedable_terminal(existing_row._mapping, conn=conn)
         and stage in _RESNATCH_STAGES
     )
     if new_attempt:
+        identity_keys = {"comicid", "comicname"}
+        if not collection_reservation:
+            identity_keys |= {"issueid", "provider", "nzbname", "issuenumber", "mode"}
         existing_payload = {
-            key_name: value
-            for key_name, value in (existing_payload or {}).items()
-            if key_name in {"issueid", "comicid", "provider", "nzbname", "comicname", "issuenumber", "mode"}
+            key_name: value for key_name, value in (existing_payload or {}).items() if key_name in identity_keys
         }
     merged_payload, conflict = _merge_payload(existing_payload, payload)
     if existing_row is not None and not conflict:
         values = existing_row._mapping
-        conflict_fields = (
-            ("issueid", "provider")
-            if new_attempt
-            else (
-                "issueid",
-                "provider",
-                "downloader_type",
-                "hash",
-            )
-        )
+        conflict_fields = ("issueid", "provider", "downloader_type", "hash")
+        if new_attempt:
+            conflict_fields = () if collection_reservation else ("issueid", "provider")
         for field_name in conflict_fields:
             incoming = fields.get(field_name)
             current = values.get(field_name)

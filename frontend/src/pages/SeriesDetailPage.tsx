@@ -770,16 +770,18 @@ export default function SeriesDetailPage() {
       ? t`Ended`
       : t`Continuing`;
 
-  const undatedCatalogWanted =
-    isManga || comic.MetadataSource === "openlibrary"
-      ? issues.filter(
-          (issue) =>
-            issue.eligibilityReason === "missing_date" &&
-            issue.rawAcquisitionIntent === "wanted",
-        ).length
-      : 0;
+  const undatedWanted = issues.filter(
+    (issue) =>
+      issue.eligibilityReason === "missing_date" &&
+      issue.rawAcquisitionIntent === "wanted",
+  ).length;
+  const catalogAllowsUndated =
+    isManga || comic.MetadataSource === "openlibrary";
   const reviewableMissing =
-    (summary?.eligible ?? wanted) + undatedCatalogWanted;
+    (summary?.eligible ?? wanted) + (catalogAllowsUndated ? undatedWanted : 0);
+  const reviewableBrowse =
+    (summary?.eligible ?? wanted) +
+    (catalogAllowsUndated || allowPacks ? undatedWanted : 0);
   const startMissingReview = (unfiltered: boolean) => {
     if (!comicId) return;
     void startReview(
@@ -787,7 +789,7 @@ export default function SeriesDetailPage() {
         ComicName: comic.ComicName,
         Status: comic.Status,
         scope: "series",
-        missingCount: reviewableMissing,
+        missingCount: unfiltered ? reviewableBrowse : reviewableMissing,
         ...(unfiltered ? { unfiltered: true } : {}),
       },
       {
@@ -1042,7 +1044,7 @@ export default function SeriesDetailPage() {
                       <Trans>Review missing</Trans>
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                      disabled={reviewDisabled}
+                      disabled={!comicId || reviewableBrowse === 0 || reviewSheetProps.startPending}
                       onClick={() => startMissingReview(true)}
                       aria-label={t`Browse every indexer's releases for this series`}
                     >

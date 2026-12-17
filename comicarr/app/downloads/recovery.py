@@ -570,6 +570,11 @@ def _resume_item_from_row(row, payload):
             "nzbname": payload.get("nzbname") or row.get("nzbname"),
             "journal_release_key": row.get("release_key"),
             "clientmode": downloader,
+            **(
+                {"collection_fingerprint": payload["collection_fingerprint"]}
+                if payload.get("collection_fingerprint")
+                else {}
+            ),
         }
     route = str(payload.get("route") or downloader or "").lower()
     item = {
@@ -759,6 +764,11 @@ def _resolve_row(snapshot_row, probes=None):
             )
         )
         return "reserved-manual-review"
+
+    if cur_stage == journal.SNATCHED and payload.get("collection_fingerprint"):
+        _kind, item = _resume_item_from_row(row, payload)
+        runtime.current().snatched_queue.put(item)
+        return "collection-monitor-enqueued"
 
     if cur_stage in {journal.MOVED, journal.POST_PROCESSING}:
         return postprocessing.recover(rkey).action
