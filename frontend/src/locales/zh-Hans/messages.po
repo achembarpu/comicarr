@@ -1403,10 +1403,6 @@ msgstr "将 {name} 添加到文件夹"
 msgid "Add {title}"
 msgstr "添加 {title}"
 
-#: src/pages/SearchPage.tsx
-msgid "Add a Comic Vine API key in Settings → Sources and keys to search comics."
-msgstr "请在 设置 → 来源与密钥 中添加 Comic Vine API 密钥以搜索漫画。"
-
 #: src/components/storyarcs/ArcSearch.tsx
 msgid "Add a Comic Vine API key in Settings → Sources and keys to search story arcs."
 msgstr "请在 设置 → 来源与密钥 中添加 Comic Vine API 密钥以搜索故事线。"
@@ -2668,10 +2664,6 @@ msgstr "漫画书库扫描失败。"
 msgid "Comic library scan started."
 msgstr "漫画书库扫描已开始。"
 
-#: src/pages/SearchPage.tsx
-msgid "Comic search needs a Comic Vine API key. <0>Add it in Sources and keys</0>"
-msgstr "漫画搜索需要 Comic Vine API 密钥。<0>在“来源和密钥”中添加</0>"
-
 #: src/components/settings/ApiTab.tsx
 msgid "Comic Vine"
 msgstr "Comic Vine"
@@ -2689,7 +2681,6 @@ msgid "Comic Vine API key must be 40 characters"
 msgstr "Comic Vine API 密钥必须为 40 个字符"
 
 #: src/components/storyarcs/ArcSearch.tsx
-#: src/pages/SearchPage.tsx
 msgid "Comic Vine API key required"
 msgstr "需要 Comic Vine API 密钥"
 
@@ -7044,7 +7035,6 @@ msgstr "打开系列"
 
 #: src/components/activity/attention/SystemProblems.tsx
 #: src/components/storyarcs/ArcSearch.tsx
-#: src/pages/SearchPage.tsx
 msgid "Open Sources and keys"
 msgstr "打开来源与密钥"
 
@@ -7356,7 +7346,6 @@ msgid "Provider"
 msgstr "提供方"
 
 #: src/components/storyarcs/ArcSearch.tsx
-#: src/pages/SearchPage.tsx
 msgid "PROVIDER · NOT CONFIGURED"
 msgstr "提供方 · 未配置"
 
@@ -8801,6 +8790,10 @@ msgstr "已搜索 {label}"
 #: src/pages/SearchPage.tsx
 msgid "Searched MangaDex"
 msgstr "已搜索 MangaDex"
+
+#: src/pages/SearchPage.tsx
+msgid "Searched Open Library"
+msgstr ""
 
 #: src/components/series/SeriesSearchProviders.tsx
 msgid "Searches for this series try providers from the top down. Untick a provider to skip it for this series only."

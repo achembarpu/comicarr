@@ -230,7 +230,7 @@ export default function SearchPage() {
     searchMode === "manga"
       ? t`Searched MangaDex`
       : searchResults.some((result) => result.metadata_source === "openlibrary")
-        ? "Open Library"
+        ? t`Searched Open Library`
         : t`Searched ComicVine and Metron`;
 
   return (

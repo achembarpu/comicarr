@@ -1403,10 +1403,6 @@ msgstr "{name} zu einem Ordner hinzufügen"
 msgid "Add {title}"
 msgstr "{title} hinzufügen"
 
-#: src/pages/SearchPage.tsx
-msgid "Add a Comic Vine API key in Settings → Sources and keys to search comics."
-msgstr "Füge unter Einstellungen → Quellen und Schlüssel einen Comic-Vine-API-Schlüssel hinzu, um Comics zu suchen."
-
 #: src/components/storyarcs/ArcSearch.tsx
 msgid "Add a Comic Vine API key in Settings → Sources and keys to search story arcs."
 msgstr "Füge unter Einstellungen → Quellen und Schlüssel einen Comic-Vine-API-Schlüssel hinzu, um Story-Arcs zu suchen."
@@ -2668,10 +2664,6 @@ msgstr "Scan der Comic-Bibliothek fehlgeschlagen."
 msgid "Comic library scan started."
 msgstr "Scan der Comic-Bibliothek gestartet."
 
-#: src/pages/SearchPage.tsx
-msgid "Comic search needs a Comic Vine API key. <0>Add it in Sources and keys</0>"
-msgstr "Die Comic-Suche braucht einen Comic-Vine-API-Schlüssel. <0>In Quellen und Schlüssel hinzufügen</0>"
-
 #: src/components/settings/ApiTab.tsx
 msgid "Comic Vine"
 msgstr "Comic Vine"
@@ -2689,7 +2681,6 @@ msgid "Comic Vine API key must be 40 characters"
 msgstr "Der Comic-Vine-API-Schlüssel muss 40 Zeichen lang sein"
 
 #: src/components/storyarcs/ArcSearch.tsx
-#: src/pages/SearchPage.tsx
 msgid "Comic Vine API key required"
 msgstr "Comic-Vine-API-Schlüssel erforderlich"
 
@@ -7044,7 +7035,6 @@ msgstr "Serie öffnen"
 
 #: src/components/activity/attention/SystemProblems.tsx
 #: src/components/storyarcs/ArcSearch.tsx
-#: src/pages/SearchPage.tsx
 msgid "Open Sources and keys"
 msgstr "Quellen und Schlüssel öffnen"
 
@@ -7356,7 +7346,6 @@ msgid "Provider"
 msgstr "Anbieter"
 
 #: src/components/storyarcs/ArcSearch.tsx
-#: src/pages/SearchPage.tsx
 msgid "PROVIDER · NOT CONFIGURED"
 msgstr "ANBIETER · NICHT EINGERICHTET"
 
@@ -8801,6 +8790,10 @@ msgstr "Nach {label} gesucht"
 #: src/pages/SearchPage.tsx
 msgid "Searched MangaDex"
 msgstr "MangaDex durchsucht"
+
+#: src/pages/SearchPage.tsx
+msgid "Searched Open Library"
+msgstr ""
 
 #: src/components/series/SeriesSearchProviders.tsx
 msgid "Searches for this series try providers from the top down. Untick a provider to skip it for this series only."
