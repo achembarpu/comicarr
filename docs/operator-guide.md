@@ -34,8 +34,8 @@ ownership check.
 
 ## Pack releases
 
-Turn on **Allow packs** under a series' search options and Comicarr will match
-multi-issue and multi-volume releases, which otherwise get discarded for
+Comicarr matches multi-issue and multi-volume releases by default. Turn off
+**Allow packs** in a series' search options to exclude releases that are
 carrying no single issue number. `Solo Leveling v01-14` and
 `Invincible #001-144` both qualify. Comicarr checks the pack against what the
 series is still missing, and grabbing it marks every issue it covers as
@@ -53,9 +53,10 @@ issue published after the pack's own year span.
 
 ### Complete comic collections
 
-For a series with a full numbered issue list, enable **Allow packs** and
-mark an unowned album **Wanted**. Open the series actions and select
-**Browse releases**, then **Grab** a collection candidate. This path uses a
+For a series with a full numbered issue list, mark an unowned album **Wanted**.
+Open the series actions and select **Browse releases** or **Review missing**,
+then **Grab** a collection candidate. Browse also tries one alternate title
+when the series has one configured or uses an “Adventures of” title. This path uses a
 Torznab indexer and qBittorrent with post-processing enabled and its save
 folder mapped and readable by Comicarr.
 

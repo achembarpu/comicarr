@@ -199,6 +199,17 @@ def parse_series_pack_title(title):
     }
 
 
+def pack_search_enabled(value):
+    """Use the default for unset series settings and preserve explicit overrides."""
+    return value in (None, "", 1, "1")
+
+
+def collection_short_title(title):
+    """One bounded alternate for a common series title prefix."""
+    short = re.sub(r"^(?:the\s+)?adventures\s+of\s+", "", title, flags=re.IGNORECASE).strip()
+    return short if short and short != title else None
+
+
 def collection_series_name(title):
     """Report a collection label without treating it as proof of issue coverage."""
     plain = re.sub(r"\s+", " ", _PARENTHESIZED.sub(" ", title)).strip()
@@ -209,7 +220,9 @@ def collection_series_name(title):
         plain,
         flags=re.IGNORECASE,
     )
-    return name if name and name != plain else None
+    if name == plain:
+        name = re.sub(r"\s*[-–—:]?\s+complete\s+(?:series|set)(?:\s+(?:en|eng|english))?$", "", plain, flags=re.I)
+    return name.rstrip(" -–—:") if name and name != plain else None
 
 
 def pack_shaped(title):

@@ -497,7 +497,7 @@ export default function SeriesDetailPage() {
     summary?.completionPercent ??
     (total > 0 ? Math.round((have / total) * 100) : 0);
   const isPaused = comic.Status?.toLowerCase() === "paused";
-  const allowPacks = comic.AllowPacks === 1 || comic.AllowPacks === "1";
+  const allowPacks = [undefined, null, "", 1, "1"].includes(comic.AllowPacks);
   const ignoreType = Boolean(comic.IgnoreType);
   const coverSrc = seriesCoverSrc(comic.ComicID);
 
@@ -775,13 +775,11 @@ export default function SeriesDetailPage() {
       issue.eligibilityReason === "missing_date" &&
       issue.rawAcquisitionIntent === "wanted",
   ).length;
-  const catalogAllowsUndated =
-    isManga || comic.MetadataSource === "openlibrary";
   const reviewableMissing =
-    (summary?.eligible ?? wanted) + (catalogAllowsUndated ? undatedWanted : 0);
-  const reviewableBrowse =
     (summary?.eligible ?? wanted) +
-    (catalogAllowsUndated || allowPacks ? undatedWanted : 0);
+    (isManga || comic.MetadataSource === "openlibrary" || allowPacks
+      ? undatedWanted
+      : 0);
   const startMissingReview = (unfiltered: boolean) => {
     if (!comicId) return;
     void startReview(
@@ -789,7 +787,7 @@ export default function SeriesDetailPage() {
         ComicName: comic.ComicName,
         Status: comic.Status,
         scope: "series",
-        missingCount: unfiltered ? reviewableBrowse : reviewableMissing,
+        missingCount: reviewableMissing,
         ...(unfiltered ? { unfiltered: true } : {}),
       },
       {
@@ -1044,7 +1042,7 @@ export default function SeriesDetailPage() {
                       <Trans>Review missing</Trans>
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                      disabled={!comicId || reviewableBrowse === 0 || reviewSheetProps.startPending}
+                      disabled={reviewDisabled}
                       onClick={() => startMissingReview(true)}
                       aria-label={t`Browse every indexer's releases for this series`}
                     >

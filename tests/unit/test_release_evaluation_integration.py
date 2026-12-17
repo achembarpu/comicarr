@@ -540,17 +540,23 @@ def test_a_collected_edition_v1_is_a_book_number_and_keeps_its_year_free():
 def test_video_releases_are_ignored(title, expected):
     """#1693"""
     assert _reason(title, "X-Men", "35", "2024", "2024", None) == expected
-@pytest.mark.parametrize("scenario", ["full-run", "missing-album", "unsafe-archive", "library-conflict"])
+
+
+@pytest.mark.parametrize(
+    "scenario", ["full-run", "missing-album", "unsafe-archive", "library-conflict", "short-title", "review", "disabled"]
+)
 def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scenario):
     monkeypatch.setattr(runtime.current(), "acquisition_workers_blocked", False)
     monkeypatch.setattr(runtime.current(), "acquisition_block_reason", None)
     monkeypatch.setattr(maintenance, "get_engine", lambda: library)
     assert maintenance.ensure_acquisition_schema(library).ready
+    series_name = "The Adventures of Example Series" if scenario == "short-title" else "Example Series"
+    mode = "review" if scenario == "review" else "unfiltered"
     library_root = tmp_path / "comics"
     series_root = library_root / "Example Series"
     downloads = tmp_path / "torrents"
     (downloads / "02 - The Second Journey").mkdir(parents=True)
-    first = downloads / "01-A Beginning.cbz"
+    first = downloads / "Example Series 01 - A Beginning.cbz"
     pages = downloads / "02 - The Second Journey"
     third = downloads / "03 - The Last Journey.pdf"
     image = b"\xff\xd8\xff"
@@ -558,7 +564,7 @@ def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scena
         archive.writestr("page.jpg", image)
     (pages / "page10.jpg").write_bytes(image + b"ten")
     (pages / "page2.jpg").write_bytes(image + b"two")
-    third.write_bytes(b"%PDF-1.6\n")
+    third.write_bytes(b"%PDF-1.6\n" if scenario == "truncated-pdf" else b"%PDF-1.6\n%%EOF\n")
     files = [first, pages / "page10.jpg", pages / "page2.jpg"]
     if scenario != "missing-album":
         files.append(third)
@@ -599,11 +605,11 @@ def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scena
         conn.execute(
             comics.insert().values(
                 ComicID="series-1",
-                ComicName="Example Series",
+                ComicName=series_name,
                 ComicYear="2024",
-                ComicName_Filesafe="Example Series",
+                ComicName_Filesafe=series_name,
                 Type="Print",
-                AllowPacks=1,
+                AllowPacks="0" if scenario == "disabled" else None,
                 Total=3,
                 Have=0,
                 ComicLocation=str(series_root),
@@ -615,7 +621,7 @@ def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scena
                 issues.update()
                 .where(issues.c.IssueID == issue_id)
                 .values(
-                    ComicName="Example Series",
+                    ComicName=series_name,
                     IssueName=title,
                     Status="Wanted",
                     AcquisitionIntent="wanted",
@@ -623,7 +629,11 @@ def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scena
             )
 
     release_url = "http://prowlarr.test:9696/3/download?apikey=test-token&link=sample"
-    release_title = "Example Series HD Collection (Digital)"
+    release_title = (
+        "Example Series - Complete Set (Digital)"
+        if scenario == "short-title"
+        else "Example Series HD Collection (Digital)"
+    )
     releases = [
         {
             "title": release_title,
@@ -640,8 +650,10 @@ def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scena
     def provider_search(url, **_kwargs):
         parsed = urlsplit(url)
         assert parsed.path == "/api/v1/search"
-        searches.extend(parse_qs(parsed.query)["query"])
-        return SimpleNamespace(status_code=200, content=json.dumps(releases).encode(), raise_for_status=lambda: None)
+        [query] = parse_qs(parsed.query)["query"]
+        searches.append(query.strip())
+        results = [] if scenario == "short-title" and query != "example series" else releases
+        return SimpleNamespace(status_code=200, content=json.dumps(results).encode(), raise_for_status=lambda: None)
 
     def downloader_submit(_series, _number, _year, link, *_args, **_kwargs):
         submissions.append(link)
@@ -681,7 +693,11 @@ def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scena
 
     ctx = AppContext(config=config)
     actor = {"actor": "reader", "browser_session": "test-client"}
-    started = interactive.start_search(ctx, entity_type="series", entity_id="series-1", mode="unfiltered", **actor)
+    started = interactive.start_search(ctx, entity_type="series", entity_id="series-1", mode=mode, **actor)
+    if scenario == "disabled":
+        assert started["status_code"] == 409
+        assert not searches
+        return
     assert started["success"], started
     session_id = started["session_id"]
     session = interactive.read_session(library, session_id=session_id, **actor)
@@ -691,7 +707,10 @@ def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scena
     grab = interactive.grab_candidate(ctx, session_id=session_id, candidate_id=result["candidate_id"], **actor)
     assert grab["success"], grab
     assert submissions == [release_url]
-    assert searches == ["example series", "example series"]
+    if scenario == "short-title":
+        assert searches == ["adventures of example series", "example series"] * 2
+    elif scenario == "full-run":
+        assert searches == ["example series", "example series"]
     assert interactive.grab_candidate(ctx, session_id=session_id, candidate_id=result["candidate_id"], **actor)[
         "idempotent"
     ]
@@ -701,7 +720,7 @@ def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scena
     assert row["stage"] == journal.SNATCHED
     assert sorted(series_root.glob("*")) == ([conflict_path] if scenario == "library-conflict" else [])
 
-    duplicate = interactive.start_search(ctx, entity_type="series", entity_id="series-1", mode="unfiltered", **actor)
+    duplicate = interactive.start_search(ctx, entity_type="series", entity_id="series-1", mode=mode, **actor)
     duplicate_session = interactive.read_session(library, session_id=duplicate["session_id"], **actor)
     assert duplicate_session["candidates"][0]["verdict"]["reason_code"] == "blocked.collection_in_progress"
 
@@ -713,7 +732,7 @@ def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scena
     row = journal.read_one(release_key)
     holdings = db.select_all(select(issues).order_by(issues.c.Int_IssueNumber))
     assert {path: path.read_bytes() for path in files} == originals
-    if scenario == "full-run":
+    if scenario in {"full-run", "short-title", "review"}:
         assert row["stage"] == journal.POST_PROCESSED, journal.load_payload(row["payload_json"]).get("fail_detail")
         assert [album["Status"] for album in holdings] == ["Downloaded"] * 3
         assert (series_root / holdings[0]["Location"]).read_bytes() == originals[first]
@@ -723,9 +742,16 @@ def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scena
     else:
         assert row["stage"] == journal.FAILED
         assert row["fail_reason"] == "collection_coverage_failed"
+        detail = journal.load_payload(row["payload_json"])["fail_detail"]
+        assert {
+            "missing-album": "missing albums 3",
+            "unsafe-archive": "unsafe member",
+            "truncated-pdf": "PDF album is incomplete",
+            "library-conflict": "conflicts with an existing library file",
+        }[scenario] in detail
         assert [album["Status"] for album in holdings] == ["Wanted"] * 3
         assert sorted(series_root.glob("*")) == ([conflict_path] if scenario == "library-conflict" else [])
-        retry = interactive.start_search(ctx, entity_type="series", entity_id="series-1", mode="unfiltered", **actor)
+        retry = interactive.start_search(ctx, entity_type="series", entity_id="series-1", mode=mode, **actor)
         session = interactive.read_session(library, session_id=retry["session_id"], **actor)
         assert session["candidates"][0]["verdict"]["reason_code"] == "blocked.collection_failed"
 
@@ -740,9 +766,7 @@ def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scena
                     "guid": "https://second-tracker.test/release/example",
                 }
             )
-            retry = interactive.start_search(
-                ctx, entity_type="series", entity_id="series-1", mode="unfiltered", **actor
-            )
+            retry = interactive.start_search(ctx, entity_type="series", entity_id="series-1", mode=mode, **actor)
             session = interactive.read_session(library, session_id=retry["session_id"], **actor)
             alternate = next(item for item in session["candidates"] if item["verdict"]["accepted"])
             grab = interactive.grab_candidate(

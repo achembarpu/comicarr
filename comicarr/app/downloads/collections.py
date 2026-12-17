@@ -14,11 +14,14 @@ import json
 import re
 import shutil
 import stat
+from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile, ZipInfo
 
+from rarfile import Error as RarError
+from rarfile import RarFile
 from sqlalchemy import select, update
 
 from comicarr.app.attention import Failure, ManualReview, record
@@ -32,6 +35,7 @@ from comicarr.app.core.tables import comics, issues
 from comicarr.app.downloads import journal
 from comicarr.app.downloads.pp_commands import PostProcessCommandError, validate_mapped_path
 from comicarr.app.manga.manga_parser import strip_trailing_tags
+from comicarr.app.search.packs import collection_short_title, pack_search_enabled
 
 MAX_ISSUES = 250
 MAX_FILES = 30_000
@@ -40,7 +44,6 @@ MAX_ARCHIVE_BYTES = 1024**3
 _ARCHIVES = {".cbz", ".cbr", ".pdf"}
 _IMAGES = {".jpg", ".jpeg", ".png", ".webp"}
 _MEDIA_SUFFIXES = _ARCHIVES | _IMAGES
-_NUMBERED_TITLE = re.compile(r"^(\d{1,4})(?:\s*[-–.]\s*|\s+)(.+)$")
 _NATURAL = re.compile(r"(\d+)")
 
 
@@ -69,7 +72,7 @@ def candidate_id(provider_id, release_id):
 def tracked_collection(comic_id):
     """Return a known, contiguous numbered comic run and its version hash."""
     series = db.select_one(select(comics).where(comics.c.ComicID == comic_id))
-    if not series or str(series.get("AllowPacks")) != "1" or is_manga(series) or is_magazine(series):
+    if not series or not pack_search_enabled(series.get("AllowPacks")) or is_manga(series) or is_magazine(series):
         return None
     rows = db.select_all(
         select(issues).where(issues.c.ComicID == comic_id).order_by(issues.c.Int_IssueNumber).limit(MAX_ISSUES + 1)
@@ -83,31 +86,50 @@ def tracked_collection(comic_id):
     return series, rows, signature
 
 
-def _album_number(label, rows, series_name):
-    title = strip_trailing_tags(label).strip()
-    match = _NUMBERED_TITLE.fullmatch(title)
-    number, title = (int(match[1]), match[2]) if match else (None, title)
-    key = series_title_key(title)
-    if not key:
-        return None
-    valid = []
+def _album_matcher(rows, series_name):
+    """Pre-index catalogue titles and keep numbering as corroborating evidence."""
+    names = (series_name, collection_short_title(series_name))
+    prefixes = sorted({tuple(series_title_key(name)) for name in names if name}, key=len, reverse=True)
+
+    def normalize_key(key):
+        return key[1:] if len(key) > 1 and key[0] == "the" else key
+
+    def split_prefix(key):
+        for prefix in prefixes:
+            if key[: len(prefix)] == prefix and len(key) > len(prefix):
+                return normalize_key(key[len(prefix) :]), True
+        return key, False
+
+    title_numbers = defaultdict(set)
+    titles_by_number = {}
     for row in rows:
-        wanted = int(row["Issue_Number"])
-        if number is not None and number != wanted:
-            continue
-        canonical = series_title_key(row.get("IssueName") or "")
-        if canonical and key == canonical:
-            valid.append(wanted)
-        elif number is not None and len(key) >= 3 and canonical[-len(key) :] == key:
-            # Numbered album folders often omit a repeated prefix from the title.
-            valid.append(wanted)
-        elif number is None and key in (
-            series_title_key(f"{series_name} {wanted}"),
-            series_title_key(f"{series_name} {wanted:02d}"),
-            series_title_key(f"{series_name} {wanted:03d}"),
-        ):
-            valid.append(wanted)
-    return valid[0] if len(valid) == 1 else None
+        number = int(row["Issue_Number"])
+        key = tuple(series_title_key(row.get("IssueName") or ""))
+        if key:
+            aliases = {key, split_prefix(key)[0]}
+            titles_by_number[number] = aliases
+            for alias in aliases:
+                title_numbers[alias].add(number)
+
+    @lru_cache(maxsize=MAX_FILES)
+    def match(label):
+        key = tuple(series_title_key(strip_trailing_tags(label).strip()))
+        key, prefixed = split_prefix(key)
+        number = int(key[0]) if key and key[0].isdecimal() and len(key[0]) <= 4 else None
+        if number is not None:
+            key, nested_prefix = split_prefix(normalize_key(key[1:]))
+            if not 1 <= number <= len(rows):
+                return None
+            if not key:
+                return number if prefixed or nested_prefix else None
+            titles = titles_by_number.get(number, ())
+            if key in titles or (len(key) >= 3 and any(title[-len(key) :] == key for title in titles)):
+                return number
+            return None
+        hits = title_numbers.get(key, ())
+        return next(iter(hits)) if len(hits) == 1 else None
+
+    return match
 
 
 def _member_map(snapshot, rows, series_name):
@@ -115,10 +137,7 @@ def _member_map(snapshot, rows, series_name):
     paths = snapshot.get("complete_files") or []
     if len(snapshot.get("files") or []) > MAX_FILES:
         raise CollectionError("The downloader file list exceeds the collection limit.")
-
-    @lru_cache(maxsize=MAX_FILES)
-    def match(label):
-        return _album_number(label, rows, series_name)
+    match = _album_matcher(rows, series_name)
 
     archives = {}
     folders = {}
@@ -163,15 +182,37 @@ def _image_magic(data):
     )
 
 
+def _safe_member_path(filename):
+    name = PurePosixPath(filename)
+    return not name.is_absolute() and ".." not in name.parts and "\\" not in filename
+
+
 def _validate_archive(path):
     if not 0 < path.stat().st_size <= MAX_ARCHIVE_BYTES:
         raise CollectionError("An album archive exceeds the file size limit.")
     suffix = path.suffix.casefold()
-    if suffix != ".cbz":
-        magic = b"%PDF-" if suffix == ".pdf" else b"Rar!\x1a\x07"
+    if suffix == ".pdf":
         with path.open("rb") as stream:
-            if not stream.read(8).startswith(magic):
-                raise CollectionError(f"Invalid {suffix} album header.")
+            header = stream.read(8)
+            stream.seek(max(0, path.stat().st_size - 8192))
+            if not header.startswith(b"%PDF-") or not stream.read().rstrip().endswith(b"%%EOF"):
+                raise CollectionError("The PDF album is incomplete or invalid.")
+        return
+    if suffix == ".cbr":
+        try:
+            with RarFile(path, errors="strict") as archive:
+                members = archive.infolist()
+                if len(members) > MAX_PAGES + 10 or sum(member.file_size for member in members) > MAX_ARCHIVE_BYTES:
+                    raise CollectionError("An album archive exceeds the page or decoded size limit.")
+                if archive.needs_password() or not any(
+                    member.is_file() and PurePosixPath(member.filename).suffix.casefold() in _IMAGES
+                    for member in members
+                ):
+                    raise CollectionError("The RAR album has no accessible image pages.")
+                if any(member.is_symlink() or not _safe_member_path(member.filename) for member in members):
+                    raise CollectionError("An album archive has an unsafe member.")
+        except RarError as error:
+            raise CollectionError("The RAR album directory could not be read.") from error
         return
     try:
         with ZipFile(path) as archive:
@@ -182,7 +223,7 @@ def _validate_archive(path):
             for member in members:
                 name = PurePosixPath(member.filename)
                 mode = member.external_attr >> 16
-                if name.is_absolute() or ".." in name.parts or "\\" in member.filename or stat.S_ISLNK(mode):
+                if not _safe_member_path(member.filename) or stat.S_ISLNK(mode):
                     raise CollectionError("An album archive has an unsafe member.")
                 if name.suffix.casefold() in _IMAGES:
                     with archive.open(member) as page:
@@ -200,7 +241,7 @@ def _write_pages(paths, output):
         raise CollectionError("An album exceeds the page or decoded size limit.")
 
     def page_order(path):
-        return [int(part) if part.isdigit() else part.casefold() for part in _NATURAL.split(path.name)]
+        return ([int(part) if part.isdigit() else part.casefold() for part in _NATURAL.split(path.name)], path.name)
 
     if len({path.name.casefold() for path in paths}) != len(paths):
         raise CollectionError("An album has conflicting page names.")

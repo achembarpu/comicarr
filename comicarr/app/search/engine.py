@@ -84,6 +84,7 @@ from comicarr.app.search.backlog import (
 from comicarr.app.search.evaluation import EvaluationSession
 from comicarr.app.search.evaluation_handoff import handoff_matches
 from comicarr.app.search.health import search_providers_available
+from comicarr.app.search.packs import collection_short_title, pack_search_enabled
 from comicarr.app.search.provider_config import provider_enabled, split_newznab_category_field
 from comicarr.app.series import service as series_service
 
@@ -349,6 +350,16 @@ def _search_init(
 
     evaluator = evaluator or EvaluationSession()
     evaluator.start_search()
+    collection_alias = None
+    if unfiltered_pass_active() and _allow_packs_enabled(allow_packs):
+        from comicarr.app.downloads import collections
+
+        if collections.enabled(runtime.current().config) and collections.tracked_collection(ComicID):
+            variants = gen_altnames(ComicName, AlternateSearch, None, smode)
+            collection_alias = next(
+                (variant["ComicName"] for variant in variants if variant["ComicName"] != ComicName),
+                collection_short_title(ComicName),
+            )
 
     if ComicYear is None:
         ComicYear = str(datetime.datetime.now().year)
@@ -758,7 +769,13 @@ def _search_init(
                 prov_label = "".join(current_prov.keys()) if current_prov else None
                 if prov_label and prov_label not in providers_tried:
                     providers_tried.append(prov_label)
-                for xx in altnames:
+                provider_names = altnames
+                if collection_alias and any(provider.get("type") == "torznab" for provider in current_prov.values()):
+                    provider_names = [
+                        *altnames,
+                        {"ComicName": collection_alias, "unaltered_ComicName": ComicName, "collection_alias": True},
+                    ]
+                for xx in provider_names:
                     if xx["ComicName"] == scarios["manga_pack_term"] and (
                         tmp_cmloopit != cmloopit
                         or not any(p.get("type") in ("torznab", "newznab") for p in current_prov.values())
@@ -779,6 +796,7 @@ def _search_init(
                             names_tried.append(xx["ComicName"])
                         scarios["ComicName"] = xx["ComicName"]
                         scarios["unaltered_ComicName"] = xx["unaltered_ComicName"]
+                        scarios["collection_alias"] = bool(xx.get("collection_alias"))
                         findit = search_the_matrix(scarios)
                         logger.fdebug("findit: %s" % (findit,))
                         if findit["status"] is True:
@@ -1063,6 +1081,7 @@ def NZB_SEARCH(
     manga_pack_term=None,
     manga_single_volume=False,
     evaluator=None,
+    collection_alias=False,
 ):
     evaluator = evaluator or EvaluationSession()
 
@@ -1215,7 +1234,8 @@ def NZB_SEARCH(
         "manga_match_name": manga_match_name,
         "manga_names": tuple((manga_volume_terms or {}).values()),
         "Publisher": Publisher,
-        "verify_collection": unfiltered_pass_active() and collections.enabled(runtime.current().config),
+        "verify_collection": evaluator.review and collections.enabled(runtime.current().config),
+        "collection_canonical_name": unaltered_ComicName if collection_alias else None,
         "manga_search": bool(manga_series_name),
         "manga_creator": Publisher if manga_series_name else None,
         "manga_chapter_volume_pass": manga_pack_pass,
@@ -1616,9 +1636,14 @@ def NZB_SEARCH(
                                 and pack_info["kind"] == "volume"
                             ]
                         elif cmloopit == 0 and not unfiltered_pass_active():
-                            from comicarr.app.search.packs import pack_shaped
+                            from comicarr.app.search.packs import collection_series_name, pack_shaped
 
-                            kept = [entry for entry in entries if pack_shaped(entry.get("title"))]
+                            kept = [
+                                entry
+                                for entry in entries
+                                if pack_shaped(entry.get("title"))
+                                or (is_info["verify_collection"] and collection_series_name(entry.get("title", "")))
+                            ]
                             if len(kept) != len(entries):
                                 logger.fdebug(
                                     "[PACK-PASS] %s of %s bare-title results are pack-shaped; dropping the rest"
@@ -2280,8 +2305,7 @@ def searchforissue(
                             if comic["Corrected_Type"] is not None and comic["Type"] != comic["Corrected_Type"]:
                                 booktype = comic["Corrected_Type"]
                             ignore_booktype = bool(comic["IgnoreType"])
-                            if any([comic["AllowPacks"] == 1, comic["AllowPacks"] == "1"]):
-                                AllowPacks = True
+                            AllowPacks = pack_search_enabled(comic["AllowPacks"])
 
                         IssueDate = result["IssueDate"]
                         StoreDate = result["StoreDate"]
@@ -2599,7 +2623,7 @@ def searchforissue(
                                 "smode": xr["searchmode"],
                                 "provider_stat": provider_stat,
                                 "allow_packs": (
-                                    xr["AllowPacks"] in (1, "1", True)
+                                    pack_search_enabled(xr["AllowPacks"])
                                     and runtime.current().config.ENABLE_TORRENT_SEARCH
                                 ),
                                 "foundc": foundc,
@@ -2789,8 +2813,6 @@ def searchforissue(
                     if comic["Corrected_Type"] is not None and comic["Type"] != comic["Corrected_Type"]:
                         booktype = comic["Corrected_Type"]
                     ignore_booktype = bool(comic["IgnoreType"])
-                    if any([comic["AllowPacks"] == 1, comic["AllowPacks"] == "1"]):
-                        allow_packs = True
                     if smode == "want":
                         from comicarr.app.manga.acquisition import comicvine_volume_number
 
@@ -4109,6 +4131,7 @@ def search_the_matrix(scarios):
         manga_pack_term=scarios.get("manga_pack_term"),
         manga_single_volume=scarios.get("manga_single_volume", False),
         evaluator=scarios.get("evaluator"),
+        collection_alias=scarios.get("collection_alias", False),
     )
 
 

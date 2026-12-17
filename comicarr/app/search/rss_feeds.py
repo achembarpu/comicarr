@@ -51,6 +51,7 @@ from comicarr.app.search.backlog import (
     rss_lookup_memo,
     rss_provider_lookup_key,
 )
+from comicarr.app.search.packs import pack_search_enabled
 from comicarr.app.search.provider_config import provider_enabled
 from comicarr.app.series import service as series_service
 
@@ -727,7 +728,7 @@ def nzbdbsearch(
                                 "RSS": nzb["RSS"],
                                 "ComicID": nzb["ComicID"],
                                 "ComicName_Filesafe": nzb["ComicName_Filesafe"],
-                                "AllowPacks": nzb["AllowPacks"] in (1, "1"),
+                                "AllowPacks": pack_search_enabled(nzb["AllowPacks"]),
                                 "OneOff": bool(nzb["OneOff"]),
                                 "DigitalDate": nzb["DigitalDate"],
                                 "booktype": nzb["BookType"],
