@@ -23,6 +23,7 @@ from uuid import uuid4
 import requests
 from sqlalchemy import select, update
 
+from comicarr.app.common.series_names import identity_words
 from comicarr.app.common.torrent_hash import info_hash
 from comicarr.app.core import db, logger, runtime
 from comicarr.app.core.tables import ebook_jobs, ebooks
@@ -62,35 +63,37 @@ def _remove_sequence(tokens, sequence):
 
 def _matches(title, book, edition):
     """Return None for unrelated releases or whether a plausible release can auto-grab."""
-    tokens = metadata.words(title)
-    if WRONG_FORMATS.intersection(tokens):
-        return None
+    tokens = tuple(identity_words(title))
     expected = edition["isbn"] if edition else None
     explicit = {isbn for match in ISBN_PATTERN.findall(title) if (isbn := metadata.isbn13(match))}
-    epub_label = "epub" in tokens
-    if expected in explicit:
-        return epub_label and explicit == {expected}
+    # An explicitly different edition cannot be reselected manually from this list.
+    if expected and explicit and expected not in explicit:
+        return None
 
-    terms = [book["title"]] + ([edition["title"]] if edition else [])
     plausible = False
-    for term in terms:
-        after_title = _remove_sequence(tokens, metadata.words(term))
+    for term in metadata.book_title_forms(book, edition):
+        after_title = _remove_sequence(tokens, term)
         if after_title is None:
             continue
         for author in book["authors"]:
-            name = metadata.words(author)
-            remainder = _remove_sequence(after_title, name)
-            if remainder is None:
-                remainder = _remove_sequence(after_title, name[-1:] + name[:-1])
-            if remainder is None:
-                continue
-            plausible = True
-            if expected and explicit:
-                continue
-            if epub_label and all(
-                token in AUTOMATIC_QUALIFIERS or re.fullmatch(r"(?:19|20)[0-9]{2}", token) for token in remainder
-            ):
-                return True
+            for form in metadata.author_forms(author):
+                remainder = _remove_sequence(after_title, form)
+                if remainder is None or WRONG_FORMATS.intersection(remainder):
+                    continue
+                plausible = True
+                if (
+                    "epub" in remainder
+                    and len(explicit) <= 1
+                    and all(
+                        token in AUTOMATIC_QUALIFIERS or re.fullmatch(r"(?:19|20)[0-9]{2}", token)
+                        for token in remainder
+                    )
+                ):
+                    return True
+
+    # ISBN-only reporting is common on Usenet. Unknown mixed formats remain review-only.
+    if expected in explicit and not WRONG_FORMATS.intersection(tokens):
+        return "epub" in tokens and explicit == {expected}
     return False if plausible else None
 
 

@@ -558,7 +558,8 @@ def test_cloud_results_deduplicate_and_mark_uncertain_titles_for_review(isolated
         )
         result = isolated.api.get(url + "/releases").json()
         assert [item["indexer"] for item in result if item["eligible"]] == ["Tracker 3", "Tracker 4", "Tracker 2"]
-        assert len(result) == 6 and sum(not row["eligible"] for row in result) == 3
+        assert len(result) == 5 and sum(not row["eligible"] for row in result) == 2
+        assert all("9780143127741" not in row["title"] for row in result)
         monkeypatch.setattr(acquisition, "MAX_SEARCH_RESPONSE", 32)
         reply = isolated.api.get(url + "/releases")
         assert reply.status_code == 502 and "size limit" in reply.text
