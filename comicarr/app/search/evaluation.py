@@ -29,13 +29,13 @@ from wsgiref.handlers import format_date_time
 from comicarr.app.common import configured as configured
 from comicarr.app.common import numbers as common_numbers
 from comicarr.app.common import series_kind
+from comicarr.app.common.series_names import series_titles_match
 from comicarr.app.core import logger, runtime
 from comicarr.app.library import filechecker
 from comicarr.app.manga.acquisition import booktype_bypasses_format_gates, normalize_manga_search_name
 from comicarr.app.search import _pack_membership, _release_title
 from comicarr.app.search._release_identity import generate_id
 from comicarr.app.search.diagnostics import log_evaluation, safe_provider_name
-from comicarr.app.search.packs import manga_release_title_matches
 
 __all__ = ["EvaluationSession", "EvaluationBatch", "ReleaseCandidateEvaluation"]
 
@@ -55,6 +55,11 @@ _REASON_DEFINITIONS = {
     "rejected.series_mismatch": ("Series title does not match", True, "rejected"),
     "rejected.alternate_series": ("Matched only an alternate series name", True, "rejected"),
     "rejected.book_type": ("Publication format does not match", True, "rejected"),
+    "rejected.unverified_collection": (
+        "Collection title does not establish which issues are included",
+        False,
+        "rejected",
+    ),
     "rejected.unparseable_title": ("Release title could not be parsed", True, "rejected"),
     "rejected.year_mismatch": ("Series year does not match", True, "rejected"),
     "rejected.volume_mismatch": ("Series volume does not match", True, "rejected"),
@@ -804,10 +809,16 @@ class EvaluationSession:
                         detected_pack = None
                 if detected_pack is None and manga_release:
                     detected_pack = parse_series_pack_title(ComicTitle)
+            if detected_pack is None and allow_packs:
+                from comicarr.app.search.packs import collection_series_name
+
+                collection = collection_series_name(ComicTitle)
+                if collection and series_titles_match(collection, match_name):
+                    self._reject("rejected.unverified_collection")
             if detected_pack is not None:
                 pack_series = detected_pack["series"]
                 if manga_release:
-                    if not manga_release_title_matches(pack_series, match_name, is_info.get("manga_creator")):
+                    if not series_titles_match(pack_series, match_name, creator=is_info.get("manga_creator")):
                         self._reject("rejected.series_mismatch")
                     pack_series = match_name
                 logger.fdebug(
@@ -858,7 +869,7 @@ class EvaluationSession:
                 release = parse_manga_filename(title, bare_number_mode="chapters")
                 if release is None:
                     self._reject("rejected.unparseable_title")
-                if not manga_release_title_matches(release["series_name"], match_name, is_info.get("manga_creator")):
+                if not series_titles_match(release["series_name"], match_name, creator=is_info.get("manga_creator")):
                     self._reject("rejected.series_mismatch")
                 chapter = release["chapter_number"]
                 if manga_volume_pass:
