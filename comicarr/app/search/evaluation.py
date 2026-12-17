@@ -466,13 +466,21 @@ class EvaluationSession:
         if info.get("smode") in {"want_ann", "story_arc"}:
             return None, None
         from comicarr.app.downloads import collections, journal
-        from comicarr.app.search.packs import collection_series_name, complete_series_label, parse_collection_range
+        from comicarr.app.search.packs import (
+            collection_series_name,
+            complete_series_label,
+            credited_collection_title,
+            parse_collection_range,
+        )
 
         label = collection_series_name(title)
         if info.get("verify_collection") and not label:
             label = complete_series_label(title, info.get("collection_publisher"))
         names = (match_name, info.get("collection_canonical_name") or match_name)
-        labeled = label and any(series_titles_match(label, name) for name in names)
+        claims = (label,)
+        if label and info.get("verify_collection"):
+            claims += (credited_collection_title(label),)
+        labeled = any(series_titles_match(claim, name) for claim in claims if claim for name in names)
         numbered = parse_collection_range(title) if not label and info.get("verify_collection") else None
         if not labeled and not (
             numbered
