@@ -38,7 +38,7 @@ def canonical_series_id(series_id):
         if not mapped:
             raise ValueError("Metron series %s has no ComicVine mapping" % series_id)
         series_id = str(mapped)
-    if series_kind.provider_of(series_id) in series_kind.MANGA_PROVIDERS:
+    if series_kind.gcd_series_id(series_id) or series_kind.provider_of(series_id) in series_kind.MANGA_PROVIDERS:
         return series_id
     series_id = series_id.removeprefix("4050-")
     if not series_id.isdecimal():
@@ -238,7 +238,7 @@ def _manga_metadata(series_id, deadline):
     return values, list(records.values())
 
 
-def add_series_metadata(series_id):
+def add_series_metadata(series_id, *, folder=None, active=False, want=False, refresh=False):
     """Return canonical, complete metadata without acquisition or file operations.
 
     Provider failure writes nothing. Once created, a Paused series remains in
@@ -247,18 +247,29 @@ def add_series_metadata(series_id):
     series_id = canonical_series_id(series_id)
     with _ADD_LOCK:
         existing = db.select_one(select(comics).where(comics.c.ComicID == series_id))
-        if metadata_ready(existing):
+        if metadata_ready(existing) and not refresh:
             return {"status": "complete", "comicid": series_id, "comicname": existing["ComicName"], "added": False}
         deadline = time.monotonic() + _PROVIDER_SECONDS
-        if series_kind.provider_of(series_id) in series_kind.MANGA_PROVIDERS:
+        gcd_id = series_kind.gcd_series_id(series_id)
+        if gcd_id:
+            from comicarr.app.metadata import gcd
+            from comicarr.app.series import location
+
+            values, records = gcd.metadata(gcd_id[1])
+            values["ComicLocation"] = (
+                (existing or {}).get("ComicLocation") or folder or location.default_series_location(values)
+            )
+            if refresh and (existing or {}).get("ContentKindSetBy") == series_kind.OPERATOR_KIND_SET_BY:
+                values.pop("ContentType")
+        elif series_kind.provider_of(series_id) in series_kind.MANGA_PROVIDERS:
             values, records = _manga_metadata(series_id, deadline)
         else:
             values, records = _comic_metadata(series_id, deadline)
         _remaining(deadline)
-        if not values.get("ComicLocation") or not os.path.isabs(values["ComicLocation"]):
-            raise ValueError("A library destination must be configured before importing")
         if existing and existing.get("ComicLocation"):
             values["ComicLocation"] = existing["ComicLocation"]
+        if not values.get("ComicLocation") or not os.path.isabs(values["ComicLocation"]):
+            raise ValueError("A library destination must be configured before importing")
         if not is_strict_library_descendant(values["ComicLocation"], runtime.current().config):
             raise ValueError("Series folder must be inside a configured library root")
         for other in db.select_all(select(comics).where(comics.c.ComicID != series_id)):
@@ -274,9 +285,11 @@ def add_series_metadata(series_id):
                 "ComicSortName": values["ComicName"].removeprefix("The "),
                 "ComicName_Filesafe": common_strings.filesafe(values["ComicName"]),
                 "DynamicComicName": common_strings.filesafe(values["ComicName"].lower()),
-                "Status": "Paused",
+                "Status": (existing or {}).get("Status")
+                if refresh and existing
+                else ("Active" if active else "Paused"),
                 "Total": len(records),
-                "Have": 0,
+                "Have": (existing or {}).get("Have", 0) if refresh else 0,
                 "LastUpdated": common_dates.now(),
                 "DateAdded": (existing or {}).get("DateAdded") or common_dates.today(),
                 "ComicPublished": values["ComicYear"],
@@ -301,7 +314,9 @@ def add_series_metadata(series_id):
                     "Int_IssueNumber": configured.issuedigits(record["Issue_Number"]),
                 }
                 if not old:
-                    row.update({"Status": "Skipped", "DateAdded": common_dates.today()})
+                    row.update({"Status": "Wanted" if want else "Skipped", "DateAdded": common_dates.today()})
+                    if want:
+                        row["AcquisitionIntent"] = "wanted"
                 db.upsert_conn(conn, "issues", row, {"IssueID": record["IssueID"]})
             db.upsert_conn(conn, "comics", values, {"ComicID": series_id})
         return {"status": "complete", "comicid": series_id, "comicname": values["ComicName"], "added": True}

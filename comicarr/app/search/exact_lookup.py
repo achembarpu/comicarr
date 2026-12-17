@@ -29,6 +29,9 @@ def parse_identifier(query):
     match = re.fullmatch(r"(4050|4000)-([1-9][0-9]*)", query)
     if match:
         return _COMICVINE_PROVIDERS[match[1]], match[2]
+    match = re.fullmatch(r"gcd-([1-9][0-9]{0,11})", query, re.I)
+    if match:
+        return "gcd", match[1]
     try:
         url = urlsplit(query)
         if url.scheme not in ("https", "http") or url.username or url.password or url.port:
@@ -37,6 +40,10 @@ def parse_identifier(query):
             match = re.fullmatch(r"/(?:[^/]+/)?(4050|4000)-([1-9][0-9]*)/?", url.path)
             if match:
                 return _COMICVINE_PROVIDERS[match[1]], match[2]
+        elif url.hostname in ("comics.org", "www.comics.org"):
+            match = re.fullmatch(r"/series/([1-9][0-9]{0,11})/?", url.path)
+            if match:
+                return "gcd", match[1]
         elif url.hostname in ("metron.cloud", "www.metron.cloud"):
             match = re.fullmatch(r"/series/([1-9][0-9]*)/?", url.path)
             if match:
@@ -69,6 +76,15 @@ def _comicvine_resource(ctx, key, path, field_list):
 
 
 def lookup(ctx, provider, identifier):
+    if provider == "gcd":
+        from requests.exceptions import RequestException
+
+        from comicarr.app.metadata import gcd
+
+        try:
+            return gcd.lookup(identifier)
+        except RequestException:
+            return {"error": "Grand Comics Database is temporarily unavailable."}
     if provider == "metron":
         api = getattr(ctx, "metron_api", None) or runtime.current().metron_api
         if not getattr(ctx.config, "USE_METRON_SEARCH", False) or api is None:

@@ -110,10 +110,17 @@ def find_comic(
         and content_type in (None, "comic")
         and (not searchresults or isinstance(searchresults, dict) and not searchresults.get("results"))
     ):
-        from comicarr.app.metadata import openlibrary_comics
+        from comicarr.app.metadata import gcd, openlibrary_comics
 
         if (parsed_limit is not None and parsed_limit < 1) or (parsed_offset is not None and parsed_offset < 0):
             return {"error": "Invalid pagination parameters"}
+        try:
+            fallback = gcd.search(name, limit=min(parsed_limit or 25, 50), offset=parsed_offset or 0, sort=sort)
+        except requests.RequestException:
+            logger.warn("[SEARCH] Grand Comics Database metadata is temporarily unavailable.")
+        else:
+            if fallback["pagination"]["total"]:
+                return fallback
         try:
             fallback = openlibrary_comics.search(
                 name, limit=min(parsed_limit or 25, 50), offset=parsed_offset or 0, sort=sort
@@ -182,10 +189,28 @@ def find_manga(ctx, name, limit=None, offset=None, sort=None):
     return {"error": "Search returned no results"}
 
 
+def add_gcd_series(ctx, comic_id, folder=None, *, want=False):
+    from comicarr.app.imports.metadata import add_series_metadata
+    from comicarr.app.series import location
+
+    try:
+        folder = location.folder_for_new_series(comic_id, folder, ctx.config)
+        add_series_metadata(comic_id, folder=folder, active=True, want=want)
+    except location.SeriesLocationError as error:
+        return {"success": False, "status": error.status, "error": error.detail}
+    except requests.RequestException:
+        return {"success": False, "status": 502, "error": "Grand Comics Database is temporarily unavailable."}
+    except (ValueError, TimeoutError) as error:
+        return {"success": False, "status": 422, "error": str(error)}
+    return {"success": True, "comicid": comic_id}
+
+
 def add_comic(ctx, comic_id, folder=None, *, want=False):
     """Add a comic to the watchlist via the Series add seam."""
-    from comicarr.app.common.series_kind import openlibrary_comic_id
+    from comicarr.app.common.series_kind import gcd_series_id, openlibrary_comic_id
 
+    if gcd_series_id(comic_id):
+        return add_gcd_series(ctx, comic_id, folder, want=want)
     if openlibrary_comic_id(comic_id):
         from comicarr.app.metadata import openlibrary_comics
 
@@ -345,6 +370,10 @@ def add_series_from_provider(ctx, provider, provider_id, *, want=False):
 
     if provider == "comicvine":
         series_id = re.sub("^4050-", "", provider_id)
+    elif provider == "gcd":
+        series_id = series_kind.add_prefix(provider_id, series_kind.SeriesProvider.GRAND_COMICS_DATABASE)
+        if not series_kind.gcd_series_id(series_id):
+            return {"success": False, "reason": "rejected", "error": "Invalid Grand Comics Database series ID."}
     elif provider == "mangadex":
         series_id = series_kind.add_prefix(provider_id, series_kind.SeriesProvider.MANGADEX)
     else:
@@ -368,7 +397,7 @@ def add_series_from_provider(ctx, provider, provider_id, *, want=False):
     else:
         result = add_comic(ctx, series_id, want=want)
     if not result.get("success"):
-        reason = "rejected" if result.get("status") else "unavailable"
+        reason = "rejected" if result.get("status") and result["status"] < 500 else "unavailable"
         return {"success": False, "reason": reason, "error": result.get("error") or "The add was not queued."}
     series_id = re.sub("^4050-", "", str(result.get("comicid") or series_id))
     return {"success": True, "series_id": series_id, "already": False, "want_queued": bool(want)}
