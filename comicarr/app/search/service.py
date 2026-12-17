@@ -26,6 +26,7 @@ from comicarr.app.acquisition.models import DispatchState, ItemOutcome, RunState
 from comicarr.app.core import db, job_history, logger, runtime
 from comicarr.app.core.tables import issues
 from comicarr.app.core.workers import start_background_thread
+from comicarr.app.downloads.pp_commands import PostProcessCommandError
 from comicarr.app.downloads.torrent import monitor as torrent_monitor
 from comicarr.app.library import filers
 from comicarr.app.search import rss
@@ -865,6 +866,14 @@ def torrentinfo(issueid=None, torrent_hash=None, download=False, monitor=False):
         else:
             snatch_status = "IN PROGRESS"
             run_local_copy = monitor is True or (download is True and torrent_status is True and local_torrent_pp)
+            if run_local_copy and snapshot.get("client") == "qbittorrent":
+                if not torrent_status or not torrent_files:
+                    return dict(torrent_info, snatch_status=snatch_status)
+                try:
+                    staged = torrent_monitor.stage_qbittorrent_download(snapshot)
+                except (OSError, PostProcessCommandError) as error:
+                    return dict(torrent_info, snatch_status="STAGING ERROR", error=str(error))
+                return dict(torrent_info, snatch_status="MONITOR COMPLETE", copied_filepath=staged)
             if run_local_copy:
                 if snapshot.get("client") in torrent_monitor.PAUSABLE_ROUTES:
                     pauseit = torrent_monitor.pause(torrent_hash)
