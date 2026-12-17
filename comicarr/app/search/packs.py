@@ -18,6 +18,7 @@ those providers.
 """
 
 import re
+import unicodedata
 
 _MAX_RANGE_SPAN = 2000
 
@@ -117,17 +118,21 @@ def parse_pack_title(title):
     return None
 
 
-def manga_pack_title_matches(pack, series_name, creator=None):
-    """Match the full manga title, allowing an attributed edition by a known creator."""
-    found = pack["series"].casefold()
-    expected = series_name.casefold()
-    if found == expected:
+def manga_release_title_matches(release_title, series_name, creator=None):
+    """Match complete titles, optionally allowing a corroborated creator byline."""
+
+    def words(title):
+        title = unicodedata.normalize("NFKC", title).casefold().replace("×", " x ")
+        return re.findall(r"[^\W_]+", title)
+
+    expected = words(series_name)
+    if expected and words(release_title) == expected:
         return True
-    title, separator, byline = re.sub(r"\s[–—]\s", " - ", found).partition(" - ")
-    if not separator or title != expected or not creator:
+    title, separator, byline = re.sub(r"\s[–—]\s", " - ", release_title).partition(" - ")
+    if not separator or words(title) != expected or not creator:
         return False
     known_creator = re.findall(r"[^\W\d_]+", creator.casefold())
-    credited = byline.split(" x ")
+    credited = byline.casefold().replace("×", " x ").split(" x ")
     return (
         len(known_creator) >= 2
         and len(credited) >= 2

@@ -699,3 +699,46 @@ def test_a_manga_download_with_no_destination_stops(tmp_path):
     assert "No manga destination directory configured" in run.log
     assert (download / "Chainsaw Man 165.cbz").exists()
     assert _journal_rows() == []
+
+
+def test_a_numberless_single_volume_download_is_registered_as_a_volume(tmp_path, monkeypatch):
+    from comicarr.app.core.tables import manga_volumes
+    from comicarr.app.manga import mangadex
+
+    download = tmp_path / "download"
+    download.mkdir()
+    filename = "NOiSE (2007) (Digital) (1r0n).cbz"
+    (download / filename).write_bytes(b"volume")
+    manga_root = tmp_path / "manga"
+    with get_engine().begin() as conn:
+        conn.execute(
+            insert(comics).values(
+                ComicID="md-noise",
+                ComicName="NOiSE",
+                ComicLocation=str(manga_root / "NOiSE"),
+                ComicYear="2000",
+                ContentType="manga",
+                MangaDexID="noise",
+            )
+        )
+        conn.execute(
+            insert(issues).values(
+                IssueID="md-noise-ch1",
+                ComicID="md-noise",
+                Issue_Number="1",
+                ChapterNumber="1",
+                VolumeNumber="1",
+                Status="Wanted",
+            )
+        )
+    monkeypatch.setattr(mangadex, "get_manga_details", lambda _: {"status": "completed", "last_volume": "1"})
+    _claim("rk-one-volume", None)
+    run = _run(download, comic_id="md-noise", issue_id=None, release_key="rk-one-volume", nzb_name=filename)
+    with patch.object(runtime.current(), "config", Config(MANGA_DESTINATION_DIR=str(manga_root))):
+        result = process_manga_download(run, Fakes().deps(manga_destination=str(manga_root)))
+    assert result.outcome == COMPLETED
+    registered = _row(manga_volumes, VolumeID=result.issue_id)
+    assert registered["VolumeNumber"] == "1"
+    assert registered["Location"] == filename
+    assert (manga_root / "NOiSE" / filename).read_bytes() == b"volume"
+    assert _stage("rk-one-volume") == journal.POST_PROCESSED
