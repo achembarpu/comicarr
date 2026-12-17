@@ -142,6 +142,34 @@ def terminalize_failed_download(
     return outcome.transition_won
 
 
+def recent_failed_transport(issue_id, comic_id):
+    """Use recent failure evidence for this issue or its collection only."""
+    from datetime import datetime, timedelta
+
+    from sqlalchemy import or_
+
+    from comicarr.app.core.tables import pipeline_journal
+    from comicarr.app.downloads import collections, journal
+
+    cutoff = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+    recent = db.select_one(
+        select(pipeline_journal.c.downloader_type)
+        .where(
+            or_(
+                pipeline_journal.c.issueid == str(issue_id),
+                pipeline_journal.c.release_key == collections.release_key(comic_id),
+            ),
+            pipeline_journal.c.stage == journal.FAILED,
+            pipeline_journal.c.downloader_type.in_(("qbittorrent", "sabnzbd")),
+            pipeline_journal.c.fail_reason.in_(("torrent_stalled", "sab_release_failed", "collection_download_failed")),
+            pipeline_journal.c.updated_date >= cutoff,
+        )
+        .order_by(pipeline_journal.c.updated_date.desc(), pipeline_journal.c.release_key)
+        .limit(1)
+    )
+    return recent["downloader_type"] if recent else None
+
+
 def retry_acquisition(row, reason):
     """Retire one exact release, then return its uncovered issues to search."""
     from comicarr.app.attention import Failure, record
