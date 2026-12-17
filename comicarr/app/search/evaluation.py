@@ -783,6 +783,7 @@ class EvaluationSession:
                 from comicarr.app.manga.acquisition import booktype_bypasses_format_gates as _manga_bypass
                 from comicarr.app.search.packs import (
                     manga_pack_title_matches,
+                    parse_numberless_single_volume_title,
                     parse_pack_title,
                     parse_series_pack_title,
                     parse_single_volume_title,
@@ -791,6 +792,8 @@ class EvaluationSession:
                 detected_pack = parse_pack_title(ComicTitle)
                 if detected_pack is None and is_info.get("manga_chapter_volume_pass"):
                     detected_pack = parse_single_volume_title(ComicTitle)
+                if detected_pack is None and is_info.get("manga_single_volume"):
+                    detected_pack = parse_numberless_single_volume_title(ComicTitle, match_name, SeriesYear)
                 if detected_pack is not None and detected_pack["kind"] == "volume":
                     volume_ok = booktype in ("TPB", "HC", "GN", "TPB/GN/HC/One-Shot") or _manga_bypass(booktype)
                     if not volume_ok:

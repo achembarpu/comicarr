@@ -942,3 +942,24 @@ def test_undated_manga_complete_pack_retains_credit_subtitle(monkeypatch):
     )
     result = _evaluate(_entry(title="Pluto - Urasawa x Tezuka (2009-2010) (Digital)"), info)
     assert _reason(result) == "accepted.pack"
+
+
+def test_numberless_release_needs_verified_single_volume_scope(monkeypatch):
+    lookup = MagicMock(return_value={"valid": True, "issues": [{"issueid": "issue-1"}]})
+    monkeypatch.setattr(evaluation_module._pack_membership, "issue_find_ids", lookup)
+    info = _info(
+        ComicName="NOiSE",
+        SeriesYear="2000",
+        manga_search=True,
+        manga_single_volume=True,
+        booktype="Manga",
+        allow_packs=True,
+        UseFuzzy="0",
+        StoreDate=None,
+        IssueDate=None,
+    )
+    title = "NOiSE (2007) (Digital) (danke-Empire)"
+    assert _reason(_evaluate(_entry(title=title), info)) == "accepted.pack"
+    assert lookup.call_args.args[2] == "1"
+    assert _reason(_evaluate(_entry(title=title), dict(info, manga_single_volume=False))) != "accepted.pack"
+    assert _reason(_evaluate(_entry(title="NOiSE (2007) (1080p)"), info)) != "accepted.pack"

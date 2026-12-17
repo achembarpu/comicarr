@@ -157,6 +157,18 @@ def parse_single_volume_title(title):
     }
 
 
+def parse_numberless_single_volume_title(title, series_name, series_year):
+    """Match a dated book edition when catalog metadata confirms exactly one volume."""
+    year = _FIRST_YEAR.search(title)
+    if not year or not re.search(r"\((?:digital|scan)\)", title, re.IGNORECASE):
+        return None
+    if str(series_year).isdigit() and int(year.group(1)) < int(series_year):
+        return None
+    if re.sub(r"\s+", " ", _PARENTHESIZED.sub(" ", title)).strip().casefold() != series_name.casefold():
+        return None
+    return {"series": series_name, "issues": "1", "kind": "volume", "year": year.group(1), "booktype": "TPB"}
+
+
 def parse_series_pack_title(title):
     """Return complete-series pack info parsed from a numberless title, or None.
 

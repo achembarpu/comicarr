@@ -388,6 +388,7 @@ def _search_init(
     # already carry their number, so each is searched once as-is.
     manga_chapter_terms = frozenset()
     manga_pack_term = None
+    manga_single_volume = False
     manga_volume_target = content_type == "manga" and is_volume_target(chapter_number, volume_number)
     if content_type == "manga":
         from comicarr.app.manga.acquisition import normalize_manga_search_name, search_terms_for_target
@@ -410,6 +411,10 @@ def _search_init(
                 if _allow_packs_enabled(allow_packs) and (manual or runtime.current().config.ENABLE_TORRENT_SEARCH):
                     volume_terms = search_terms_for_target(ComicName, {"kind": "volume", "number": volume_number})
                     manga_pack_term = next(iter(volume_terms), None)
+                    if unfiltered_pass_active() and str(volume_number) == "1" and str(ComicID).startswith("md-"):
+                        from comicarr.app.manga import mangadex
+
+                        manga_single_volume = mangadex.is_completed_single_volume(mangadex.get_manga_details(ComicID))
                 logger.fdebug("[SEARCH-MANGA] Generated %d search variations: %s" % (len(manga_terms), manga_terms))
 
     provider_list = provider_order(initial_run=True, comic_id=ComicID)
@@ -743,6 +748,7 @@ def _search_init(
                     "manga_chapter_terms": manga_chapter_terms,
                     "manga_series_name": ComicName if content_type == "manga" else None,
                     "manga_pack_term": manga_pack_term if searchmode != "rss" else None,
+                    "manga_single_volume": manga_single_volume,
                     "evaluator": evaluator,
                     "findit": findit,
                 }
@@ -1055,6 +1061,7 @@ def NZB_SEARCH(
     manga_chapter_terms=None,
     manga_series_name=None,
     manga_pack_term=None,
+    manga_single_volume=False,
     evaluator=None,
 ):
     evaluator = evaluator or EvaluationSession()
@@ -1209,6 +1216,7 @@ def NZB_SEARCH(
         "manga_search": bool(manga_series_name),
         "manga_creator": Publisher if manga_series_name else None,
         "manga_chapter_volume_pass": manga_pack_pass,
+        "manga_single_volume": manga_single_volume and cmloopit == 0,
         "manga_query_name": manga_series_name if manga_numbered_query else None,
         "nzbprov": nzbprov,
         "RSS": RSS,
@@ -4071,6 +4079,7 @@ def search_the_matrix(scarios):
         manga_chapter_terms=scarios.get("manga_chapter_terms"),
         manga_series_name=scarios.get("manga_series_name"),
         manga_pack_term=scarios.get("manga_pack_term"),
+        manga_single_volume=scarios.get("manga_single_volume", False),
         evaluator=scarios.get("evaluator"),
     )
 
