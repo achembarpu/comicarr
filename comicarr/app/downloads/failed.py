@@ -142,6 +142,75 @@ def terminalize_failed_download(
     return outcome.transition_won
 
 
+def retry_acquisition(row, reason):
+    """Retire one exact release, then return its uncovered issues to search."""
+    from comicarr.app.attention import Failure, record
+    from comicarr.app.downloads import collections, journal
+    from comicarr.app.search.commands import enqueue_failed_download_retry
+    from comicarr.app.series.queries import update_obligation_intent
+
+    payload = journal.load_payload(row.get("payload_json"))
+    comic_id = payload.get("comicid")
+    target = row.get("issueid")
+    if not comic_id or not target or not payload.get("id"):
+        return False
+
+    series = db.select_one(select(comics).where(comics.c.ComicID == comic_id))
+    if not series or series.get("Status") == "Paused":
+        return False
+    if payload.get("collection_fingerprint"):
+        tracked = collections.tracked_collection(comic_id)
+        if not tracked or tracked[2] != payload["collection_fingerprint"]:
+            return False
+        candidates = tracked[1]
+    else:
+        issue = db.select_one(select(issues).where(issues.c.IssueID == target, issues.c.ComicID == comic_id))
+        candidates = [issue] if issue else []
+    missing = [
+        issue
+        for issue in candidates
+        if issue.get("Status") not in {"Archived", "Downloaded", "Ignored"}
+        and str(issue.get("AcquisitionIntent") or "").lower() != "ignored"
+        and (payload.get("collection_fingerprint") or issue.get("Status") in {"Snatched", "Wanted", "Failed"})
+    ]
+    if not missing:
+        return False
+
+    result = record(
+        Failure(
+            release_key=row["release_key"],
+            reason=reason,
+            payload=payload,
+            issue_id=target,
+            comic_id=comic_id,
+            provider=row.get("provider"),
+            downloader_type=row.get("downloader_type"),
+            nzb_name=row.get("nzbname"),
+            download_hash=row.get("hash"),
+            resolved_as=journal.STATUS_RETRIED,
+        )
+    )
+    if not result.transition_won:
+        return False
+    for issue in missing:
+        # The failure reconciliation re-wants the anchor. A collection also
+        # requested every other missing issue, including ones initially Skipped.
+        if str(issue["IssueID"]) != str(target):
+            update_obligation_intent(issue["IssueID"], "system:failed-download", intent="wanted", entity_type="issue")
+        try:
+            enqueue_failed_download_retry(
+                {
+                    "issueid": issue["IssueID"],
+                    "comicid": comic_id,
+                    "comicname": series["ComicName"],
+                    "issuenumber": issue["Issue_Number"],
+                }
+            )
+        except Exception as error:
+            logger.warn("[FAILED-DOWNLOAD] Retry enqueue failed for %s: %s", issue["IssueID"], type(error).__name__)
+    return True
+
+
 class FailedProcessor(object):
     """Handles Failed downloads that are passed from SABnzbd thus far"""
 

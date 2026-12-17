@@ -1778,6 +1778,13 @@ def worker_main(queue):
 
                     delay = collections.monitor(item)
                 else:
+                    from comicarr.app.downloads import journal
+
+                    release_key = item.get("journal_release_key")
+                    adaptive = getattr(runtime.current().config, "TORRENT_STALL_MINUTES", 0)
+                    row = journal.read_one(release_key) if release_key and adaptive else None
+                    if row and row.get("stage") != journal.SNATCHED:
+                        continue
                     snstat = torrentinfo(torrent_hash=item["hash"], download=True)
                     delay = _handle_torrent_monitor_result(item, snstat)
                 item.pop("_maintenance_retry_attempt", None)
@@ -1807,6 +1814,16 @@ def _handle_torrent_monitor_result(item, snstat):
 
     status = snstat.get("snatch_status")
     if status == "IN PROGRESS":
+        from comicarr.app.downloads.torrent import monitor as torrent_monitor
+
+        release_key = item.get("journal_release_key")
+        if (
+            release_key
+            and snstat.get("client") == "qbittorrent"
+            and getattr(runtime.current().config, "TORRENT_STALL_MINUTES", 0)
+            and torrent_monitor.fail_over_stalled_qbittorrent(journal.read_one(release_key), snstat)
+        ):
+            return None
         item.pop("_monitor_error_attempt", None)
         item.pop("_monitor_error_started", None)
         logger.info("Torrent is still downloading; scheduling another monitor pass.")
@@ -2409,6 +2426,18 @@ def _cdh_record_terminal_outcome(item, nzstat, readd=False):
         handling_on = bool(getattr(runtime.current().config, "FAILED_DOWNLOAD_HANDLING", False))
         if status == "failed_in_sab" and handling_on:
             logger.warn("Failure returned from SAB for %s; failed-download handling is on — retrying." % known_nzb_id)
+            from comicarr.app.downloads import failed as failed_mod
+            from comicarr.app.downloads import journal
+
+            key = _cdh_resolve_release_key(item, nzstat)
+            row = journal.read_one(key) if key else None
+            if (
+                row
+                and row.get("downloader_type") == "sabnzbd"
+                and getattr(runtime.current().config, "FAILED_AUTO", False)
+                and failed_mod.retry_acquisition(row, "sab_release_failed")
+            ):
+                return True
             _cdh_prepare_failed_job(item, nzstat)
             return False
         logger.warn(

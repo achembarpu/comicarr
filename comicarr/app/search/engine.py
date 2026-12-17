@@ -354,7 +354,10 @@ def _search_init(
     if unfiltered_pass_active() and _allow_packs_enabled(allow_packs):
         from comicarr.app.downloads import collections
 
-        if collections.enabled(runtime.current().config) and collections.tracked_collection(ComicID):
+        config = runtime.current().config
+        if (collections.enabled(config) or collections.enabled(config, "newznab")) and collections.tracked_collection(
+            ComicID
+        ):
             variants = gen_altnames(ComicName, AlternateSearch, None, smode)
             collection_alias = next(
                 (variant["ComicName"] for variant in variants if variant["ComicName"] != ComicName),
@@ -770,7 +773,9 @@ def _search_init(
                 if prov_label and prov_label not in providers_tried:
                     providers_tried.append(prov_label)
                 provider_names = altnames
-                if collection_alias and any(provider.get("type") == "torznab" for provider in current_prov.values()):
+                if collection_alias and any(
+                    provider.get("type") in {"torznab", "newznab"} for provider in current_prov.values()
+                ):
                     provider_names = [
                         *altnames,
                         {"ComicName": collection_alias, "unaltered_ComicName": ComicName, "collection_alias": True},
@@ -1234,7 +1239,8 @@ def NZB_SEARCH(
         "manga_match_name": manga_match_name,
         "manga_names": tuple((manga_volume_terms or {}).values()),
         "Publisher": Publisher,
-        "verify_collection": evaluator.review and collections.enabled(runtime.current().config),
+        "verify_collection": evaluator.review and collections.enabled(runtime.current().config, provider_stat["type"]),
+        "skip_unseeded": not evaluator.review and bool(getattr(runtime.current().config, "TORRENT_STALL_MINUTES", 0)),
         "collection_canonical_name": unaltered_ComicName if collection_alias else None,
         "collection_publisher": Publisher,
         "manga_search": bool(manga_series_name),
@@ -3122,6 +3128,7 @@ def searcher(
         "nzbname": nzbname,
         "comicname": ComicName,
         "issuenumber": IssueNumber,
+        "id": nzbid,
     }
     journal_release_key = pipeline_journal.release_key(
         journal_issueid,
