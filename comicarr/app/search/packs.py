@@ -232,10 +232,11 @@ _BRACKETED_ISSUE_RANGE = re.compile(
 
 def parse_collection_range(title):
     """Recognize a claimed number range for verification against downloaded files."""
-    plain = parse_pack_title(title)
-    if plain or not title:
-        return plain
+    if not title:
+        return None
     matches = list(_BRACKETED_ISSUE_RANGE.finditer(title))
+    if not matches:
+        return parse_pack_title(title)
     if len(matches) != 1:
         return None
     match = matches[0]
