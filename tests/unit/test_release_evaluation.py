@@ -971,3 +971,17 @@ def test_numberless_release_needs_verified_single_volume_scope(monkeypatch):
 def test_manga_chapter_verifies_exact_title_and_fractional_number(title, expected):
     info = _info(booktype="Manga", IssueNumber="1.1", findcomiciss="1.1", intIss=1100)
     assert _reason(_evaluate(_entry(title=title), info)) == expected
+
+
+@pytest.mark.parametrize(
+    ("title", "series"),
+    [
+        ("Adventures of Tintin HD Collection (1929-1986|2048px|MM-SB)", "The Adventures of Tintin"),
+        ("(WebP) Asterix Comics Complete Collection ENG (Doc MaKS)", "Astérix"),
+        ("Calvin and Hobbes Complete Comics Collection English (Doc MaKS)", "Calvin & Hobbes"),
+    ],
+)
+def test_collection_labels_do_not_prove_issue_coverage(title, series):
+    result = _evaluate(_entry(title=title), _info(ComicName=series, allow_packs=True))
+    assert _reason(result) == "rejected.unverified_collection"
+    assert _handoff(result) is None

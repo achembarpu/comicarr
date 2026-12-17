@@ -18,7 +18,8 @@ those providers.
 """
 
 import re
-import unicodedata
+
+from comicarr.app.common.series_names import series_titles_match
 
 _MAX_RANGE_SPAN = 2000
 
@@ -118,29 +119,6 @@ def parse_pack_title(title):
     return None
 
 
-def manga_release_title_matches(release_title, series_name, creator=None):
-    """Match complete titles, optionally allowing a corroborated creator byline."""
-
-    def words(title):
-        title = unicodedata.normalize("NFKC", title).casefold().replace("×", " x ")
-        return re.findall(r"[^\W_]+", title)
-
-    expected = words(series_name)
-    if expected and words(release_title) == expected:
-        return True
-    title, separator, byline = re.sub(r"\s[–—]\s", " - ", release_title).partition(" - ")
-    if not separator or words(title) != expected or not creator:
-        return False
-    known_creator = re.findall(r"[^\W\d_]+", creator.casefold())
-    credited = byline.casefold().replace("×", " x ").split(" x ")
-    return (
-        len(known_creator) >= 2
-        and len(credited) >= 2
-        and all(re.fullmatch(r"[^\W\d_]+(?: [^\W\d_]+)*", name) for name in credited)
-        and any(name in (known_creator[0], known_creator[-1], " ".join(known_creator)) for name in credited)
-    )
-
-
 def parse_single_volume_title(title):
     """Parse an explicitly numbered archive for a chapter's volume lookup."""
     if not title or not isinstance(title, str):
@@ -169,7 +147,7 @@ def parse_numberless_single_volume_title(title, series_name, series_year):
         return None
     if str(series_year).isdigit() and int(year.group(1)) < int(series_year):
         return None
-    if re.sub(r"\s+", " ", _PARENTHESIZED.sub(" ", title)).strip().casefold() != series_name.casefold():
+    if not series_titles_match(re.sub(r"\s+", " ", _PARENTHESIZED.sub(" ", title)).strip(), series_name):
         return None
     return {"series": series_name, "issues": "1", "kind": "volume", "year": year.group(1), "booktype": "TPB"}
 
@@ -219,6 +197,19 @@ def parse_series_pack_title(title):
         "year_end": str(year_end),
         "booktype": "issue",
     }
+
+
+def collection_series_name(title):
+    """Report a collection label without treating it as proof of issue coverage."""
+    plain = re.sub(r"\s+", " ", _PARENTHESIZED.sub(" ", title)).strip()
+    plain = re.sub(r"^(?:the\s+)?complete\s+", "", plain, flags=re.IGNORECASE)
+    name = re.sub(
+        r"\s+(?:(?:hd|comics|comic book|complete)\s+)*collection(?:\s+(?:en|eng|english))?$",
+        "",
+        plain,
+        flags=re.IGNORECASE,
+    )
+    return name if name and name != plain else None
 
 
 def pack_shaped(title):
