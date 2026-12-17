@@ -18,6 +18,7 @@
 """Normalize series names into the key Comicarr matches folders and pull lists by."""
 
 import re
+import unicodedata
 
 DYNAMIC_HANDLERS = [
     "/",
@@ -87,3 +88,37 @@ def dynamic_series_key(series_name):
     writer must store it the same way.
     """
     return re.sub(r"[\|\s]", "", dynamic_series_name(series_name).lower()).strip()
+
+
+def identity_words(value):
+    """Case- and accent-folded Unicode words with punctuation as boundaries."""
+    plain = unicodedata.normalize("NFKD", value.casefold())
+    return re.findall(r"[^\W_]+", "".join(char for char in plain if not unicodedata.combining(char)))
+
+
+def series_title_key(title):
+    """Canonical series tokens, preserving the words that distinguish titles."""
+    words = identity_words(title.replace("×", " x ").replace("&", " and ").replace("’", "").replace("'", ""))
+    return words[1:] if len(words) > 1 and words[0] == "the" else words
+
+
+def series_titles_match(release_title, series_title, *, creator=None):
+    """Compare complete titles or a title followed by a corroborated creator byline."""
+    expected = series_title_key(series_title)
+    if not expected:
+        return False
+    if series_title_key(release_title) == expected:
+        return True
+    if not creator:
+        return False
+    title, separator, byline = re.sub(r"\s[–—]\s", " - ", release_title).partition(" - ")
+    if not separator or series_title_key(title) != expected:
+        return False
+    known_creator = identity_words(creator)
+    credited = byline.casefold().replace("×", " x ").split(" x ")
+    return (
+        len(known_creator) >= 2
+        and len(credited) >= 2
+        and all(re.fullmatch(r"[^\W\d_]+(?: [^\W\d_]+)*", name) for name in credited)
+        and any(identity_words(name) in (known_creator[:1], known_creator[-1:], known_creator) for name in credited)
+    )

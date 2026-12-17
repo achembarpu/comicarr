@@ -46,3 +46,15 @@ def test_filechecker_still_answers_with_the_same_key():
     for series in ("Saga", "Batman: Year One", "Hack/Slash"):
         assert filechecker.FileChecker().dynamic_replace(series)["mod_seriesname"] == dynamic_series_name(series)
         assert filechecker.dynamic_series_key(series) == dynamic_series_key(series)
+
+
+def test_release_series_matching_preserves_word_boundaries():
+    from comicarr.app.common.series_names import series_titles_match
+
+    assert series_titles_match("Calvin & Hobbes", "Calvin and Hobbes")
+    assert series_titles_match("Astérix", "Asterix")
+    assert series_titles_match("The Adventures of Tintin", "Adventures of Tintin")
+    assert series_titles_match("Spy×Family", "Spy x Family")
+    assert not series_titles_match("Anonymous Noise", "NOiSE")
+    assert not series_titles_match("The Last Man", "The Lastman")
+    assert not series_titles_match("Asterix and the Vikings", "Asterix")
