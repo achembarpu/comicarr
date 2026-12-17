@@ -2031,6 +2031,10 @@ msgstr "Comprobaciones automáticas de versiones y anuncios salientes."
 msgid "Automatically create series folders for imported files"
 msgstr "Crear carpetas de serie automáticamente para los archivos importados"
 
+#: src/components/settings/DownloadClientsTab.tsx
+msgid "Automatically import completed torrents"
+msgstr ""
+
 #: src/components/settings/MediaManagementTab.tsx
 msgid "Automatically import matching files from the Import Inbox. Turn off to review every file; suggested matches are kept."
 msgstr "Importa automáticamente los archivos coincidentes de la bandeja de importación. Desactívalo para revisar cada archivo; las coincidencias sugeridas se conservan."
@@ -2672,6 +2676,10 @@ msgstr "Comicarr puede empezar de cero o traer tus series, números e historial 
 #: src/pages/DiscoverPage.tsx
 msgid "Comicarr can suggest series you might enjoy based on the library you already track. Configure an AI provider in Settings to enable recommendations."
 msgstr "Comicarr puede sugerirte series que quizá te gusten según la biblioteca que ya sigues. Configura un proveedor de IA en Ajustes para activar las recomendaciones."
+
+#: src/components/settings/DownloadClientsTab.tsx
+msgid "Comicarr copies the finished archives from the shared save path before importing. Restart Comicarr after enabling this setting."
+msgstr ""
 
 #: src/components/series/SeriesFolder.tsx
 msgid "Comicarr could not change the folder. Try again."
