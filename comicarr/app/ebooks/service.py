@@ -25,6 +25,7 @@ from uuid import uuid4
 from sqlalchemy import delete, select, update
 
 from comicarr.app.common.library_roots import configured_library_roots
+from comicarr.app.common.series_names import identity_words
 from comicarr.app.core import db, runtime
 from comicarr.app.core.tables import ebook_covers, ebook_editions, ebook_jobs, ebook_settings, ebooks
 from comicarr.app.ebooks import artwork, descriptor, epub, metadata, publication
@@ -328,9 +329,9 @@ def import_stream(book, source):
 
 
 def identity_key(title, authors):
-    names = sorted({" ".join(sorted(metadata.words(author))) for author in authors if metadata.words(author)})
+    names = sorted({" ".join(sorted(identity_words(author))) for author in authors if identity_words(author)})
     if names:
-        identity = json.dumps([metadata.words(title), names], ensure_ascii=False)
+        identity = json.dumps([identity_words(title), names], ensure_ascii=False)
         return hashlib.sha256(identity.encode()).hexdigest()
     return None
 
@@ -500,7 +501,7 @@ def import_completed(book, reported_path):
 def add_local(title, authors, isbn=None):
     title = title.strip()
     authors = [author.strip() for author in authors if author.strip()]
-    if not metadata.words(title):
+    if not identity_words(title):
         raise ValueError("Enter a book title.")
     isbn = _normalized_isbn(isbn)
     key = identity_key(title, authors)
@@ -537,7 +538,7 @@ def _normalized_isbn(isbn):
 
 def edit_metadata(book, changes):
     title = changes["title"].strip()
-    if not metadata.words(title):
+    if not identity_words(title):
         raise ValueError("Enter a book title.")
     authors = [author.strip() for author in changes["authors"] if author.strip()]
     isbn = _normalized_isbn(changes["isbn"])

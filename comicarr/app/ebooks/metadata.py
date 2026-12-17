@@ -12,9 +12,10 @@
 
 import json
 import re
-import unicodedata
 
 import requests
+
+from comicarr.app.common.series_names import identity_words
 
 BASE = "https://openlibrary.org"
 BOOK_ID = re.compile(r"(?:OL[0-9]+W|local-[a-f0-9]{26})")
@@ -22,9 +23,23 @@ WORK_ID = re.compile(r"OL[0-9]+W")
 EDITION_ID = re.compile(r"OL[0-9]+M")
 
 
-def words(value):
-    plain = unicodedata.normalize("NFKD", value.casefold())
-    return re.findall(r"[^\W_]+", "".join(c for c in plain if not unicodedata.combining(c)))
+def author_forms(credit):
+    """Known spellings, including catalog last-name-first credits."""
+    name = tuple(identity_words(credit))
+    if not name:
+        return set()
+    forms = {name}
+    surname, comma, given = credit.partition(",")
+    if comma and surname.strip() and given.strip():
+        forms.add(tuple(identity_words(given)) + tuple(identity_words(surname)))
+    elif len(name) > 1:
+        forms.add(name[-1:] + name[:-1])
+    return forms
+
+
+def book_title_forms(book, edition):
+    titles = [book["title"]] + ([edition["title"]] if edition else [])
+    return {tuple(identity_words(title)) for title in titles if title}
 
 
 def isbn13(value):

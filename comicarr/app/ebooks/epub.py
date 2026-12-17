@@ -18,7 +18,8 @@ from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree
 from zipfile import ZIP_STORED, BadZipFile, ZipFile
 
-from comicarr.app.ebooks.metadata import isbn13, words
+from comicarr.app.common.series_names import identity_words as words
+from comicarr.app.ebooks.metadata import author_forms, book_title_forms, isbn13
 
 MIME = "application/epub+zip"
 MAX_BYTES = 100 * 1024 * 1024
@@ -194,18 +195,12 @@ def verify_identity(path, book, edition, *, full=True):
 
 def match_identity(info, book, edition):
     expected = edition["isbn"] if edition else None
-    if expected and info.isbns:
-        if expected in info.isbns:
-            return
+    if expected and info.isbns and expected not in info.isbns:
         raise ValueError("EPUB ISBN differs from the selected edition.")
-    titles = {tuple(words(book["title"]))}
-    if edition:
-        titles.add(tuple(words(edition["title"])))
-    if tuple(words(info.title)) in titles and any(
-        sorted(words(author)) == sorted(words(candidate))
-        for author in info.authors
-        if words(author)
-        for candidate in book["authors"]
-    ):
-        return
+
+    if tuple(words(info.title)) in book_title_forms(book, edition):
+        actual = set().union(*(author_forms(author) for author in info.authors))
+        requested = set().union(*(author_forms(author) for author in book["authors"]))
+        if expected in info.isbns or actual.intersection(requested):
+            return
     raise ValueError("EPUB title and author do not match the requested book.")
