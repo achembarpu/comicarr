@@ -632,7 +632,7 @@ def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scena
     release_title = (
         "Example Series - Complete Set (Digital)"
         if scenario == "short-title"
-        else "Example Series HD Collection (Digital)"
+        else ("Example.Series.[1-3].[.cbz].[X0.]" if scenario == "review" else "Example Series HD Collection (Digital)")
     )
     releases = [
         {
@@ -642,6 +642,7 @@ def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scena
             "guid": "https://tracker.test/release/example",
             "publishDate": "2024-01-10T12:00:00Z",
             "size": 104857600,
+            "indexer": "Example Indexer",
         }
     ]
     searches = []
@@ -704,6 +705,7 @@ def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scena
     assert session["candidates"], repr(session)
     [result] = session["candidates"]
     assert result["verdict"]["reason_code"] == "accepted.collection", result
+    assert result["candidate"]["indexer"] == "Example Indexer"
     grab = interactive.grab_candidate(ctx, session_id=session_id, candidate_id=result["candidate_id"], **actor)
     assert grab["success"], grab
     assert submissions == [release_url]

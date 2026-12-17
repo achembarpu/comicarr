@@ -372,7 +372,7 @@ class EvaluationSession:
                 except (TypeError, ValueError):
                     continue
 
-        return {
+        candidate = {
             "title": str(self._entry_value(entry, "title") or "Untitled release"),
             "provider": provider,
             "source_kind": source_kind,
@@ -381,6 +381,10 @@ class EvaluationSession:
             "pack": bool(self._entry_value(entry, "pack", False)),
             "metrics": metrics,
         }
+        indexer = self._entry_value(entry, "indexer")
+        if isinstance(indexer, str) and re.fullmatch(r"[\w .&()'!-]{1,80}", indexer):
+            candidate["indexer"] = indexer
+        return candidate
 
     @staticmethod
     def _verdict(reason_code, match_kind="none"):
@@ -461,12 +465,12 @@ class EvaluationSession:
         if info.get("smode") in {"want_ann", "story_arc"}:
             return None, None
         from comicarr.app.downloads import collections, journal
-        from comicarr.app.search.packs import collection_series_name, parse_pack_title
+        from comicarr.app.search.packs import collection_series_name, parse_collection_range
 
         label = collection_series_name(title)
         names = (match_name, info.get("collection_canonical_name") or match_name)
         labeled = label and any(series_titles_match(label, name) for name in names)
-        numbered = parse_pack_title(title) if not label and info.get("verify_collection") else None
+        numbered = parse_collection_range(title) if not label and info.get("verify_collection") else None
         if not labeled and not (
             numbered
             and numbered["kind"] in {"issue", "volume"}

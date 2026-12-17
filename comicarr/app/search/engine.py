@@ -1636,13 +1636,23 @@ def NZB_SEARCH(
                                 and pack_info["kind"] == "volume"
                             ]
                         elif cmloopit == 0 and not unfiltered_pass_active():
-                            from comicarr.app.search.packs import collection_series_name, pack_shaped
+                            from comicarr.app.search.packs import (
+                                collection_series_name,
+                                pack_shaped,
+                                parse_collection_range,
+                            )
 
                             kept = [
                                 entry
                                 for entry in entries
                                 if pack_shaped(entry.get("title"))
-                                or (is_info["verify_collection"] and collection_series_name(entry.get("title", "")))
+                                or (
+                                    is_info["verify_collection"]
+                                    and (
+                                        collection_series_name(entry.get("title", ""))
+                                        or parse_collection_range(entry.get("title"))
+                                    )
+                                )
                             ]
                             if len(kept) != len(entries):
                                 logger.fdebug(
