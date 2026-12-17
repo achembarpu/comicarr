@@ -759,6 +759,11 @@ def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scena
         assert any(item["verdict"]["reason_code"] == "blocked.collection_cancelled" for item in alternatives)
         match = next(item for item in alternatives if item["verdict"]["reason_code"] == "accepted.collection")
         assert "Example Press Comics" in match["candidate"]["title"]
+        releases[1]["title"] = "Example Author’s Example Series (complete)"
+        retry = interactive.start_search(ctx, entity_type="series", entity_id="series-1", mode=mode, **actor)
+        alternatives = interactive.read_session(library, session_id=retry["session_id"], **actor)["candidates"]
+        match = next(item for item in alternatives if item["verdict"]["reason_code"] == "accepted.collection")
+        assert "Example Author" in match["candidate"]["title"]
         grab = interactive.grab_candidate(
             ctx, session_id=retry["session_id"], candidate_id=match["candidate_id"], **actor
         )

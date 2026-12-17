@@ -242,6 +242,12 @@ def complete_series_label(title, publisher=None):
     return match[1].rstrip(" -–—:")
 
 
+def credited_collection_title(label):
+    """Strip a possessive personal byline from a claim that still needs file verification."""
+    match = re.fullmatch(r"[^\W\d_]+(?: [^\W\d_]+){1,2}['’]s (.+)", label, flags=re.I)
+    return match[1] if match else None
+
+
 _BRACKETED_ISSUE_RANGE = re.compile(
     r"(?P<open>[\[(])\s*#?0*(?P<first>[1-9][0-9]{0,2})\s*[-–]\s*#?0*(?P<last>[1-9][0-9]{0,2})\s*(?P<close>[\])])"
 )
