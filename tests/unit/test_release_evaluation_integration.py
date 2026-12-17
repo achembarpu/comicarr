@@ -1025,6 +1025,10 @@ def test_sab_missing_parts_fail_over_after_restart(library, monkeypatch):
     probes = {"sabnzbd": lambda _row: {"status": "failed_in_sab", "nzo_id": "sab-job"}}
     assert recovery._resolve_row(journal.read_one(key), probes=probes) == "sab-failed-researching"
     assert journal.read_one(key)["fail_reason"] == "sab_release_failed"
+    order = search.provider_order(comic_id="series-1", issue_id="i1")["prov_order"]
+    assert order == ["torznab: Prowlarr", "newznab: Prowlarr (Usenet)"]
+    unrelated = search.provider_order(comic_id="series-1", issue_id="i2")["prov_order"]
+    assert unrelated == list(reversed(order))
     assert retries == ["i1"]
     with library.connect() as conn:
         assert conn.scalar(select(failed.c.ID)) == "nzb-item"
