@@ -29,6 +29,7 @@ from wsgiref.handlers import format_date_time
 from comicarr.app.common import configured as configured
 from comicarr.app.common import numbers as common_numbers
 from comicarr.app.common import series_kind
+from comicarr.app.common.series_kind import openlibrary_comic_id
 from comicarr.app.common.series_names import series_titles_match
 from comicarr.app.core import logger, runtime
 from comicarr.app.library import filechecker
@@ -476,6 +477,7 @@ class EvaluationSession:
             ComicYear = comyear = is_info["ComicYear"]
             IssueID = is_info["IssueID"]
             ComicID = is_info["ComicID"]
+            catalog_album = bool(openlibrary_comic_id(ComicID))
             IssueNumber = is_info["IssueNumber"]
             manual = is_info["manual"]
             newznab_host = is_info["newznab_host"]
@@ -613,12 +615,12 @@ class EvaluationSession:
                     logger.fdebug("Invalid date found. Unable to continue - skipping result. Error returned: %s" % e)
                     self._reject("invalid.pubdate_missing", cause=e)
 
-        undated_manual_manga = (
+        undated_manual_catalog_title = (
             manual
-            and is_info.get("manga_search")
+            and (catalog_album or is_info.get("manga_search"))
             and all(value in (None, "", "0000-00-00") for value in (StoreDate, IssueDate, digitaldate))
         )
-        if UseFuzzy == "1" or manga_volume_pass or undated_manual_manga:
+        if UseFuzzy == "1" or manga_volume_pass or undated_manual_catalog_title:
             if manga_volume_pass:
                 # The store-date comparison exists because a periodical's issue
                 # NUMBER recycles across runs -- #6 of a 2016 run and #6 of a
@@ -635,7 +637,7 @@ class EvaluationSession:
                     "[MANGA] Volume pass - the volume number identifies the book,"
                     " ignoring store date comparison entirely."
                 )
-            elif not undated_manual_manga:
+            elif not undated_manual_catalog_title:
                 logger.fdebug("Year has been fuzzied for this series, ignoring store date comparison entirely.")
         else:
             if StoreDate is None or StoreDate == "0000-00-00":
@@ -854,6 +856,25 @@ class EvaluationSession:
                     "comiclocation": None,
                     "parse_status": "success",
                 }
+            elif catalog_album:
+                from comicarr.app.manga.manga_parser import VALID_EXTENSIONS, strip_trailing_tags
+
+                stem, extension = os.path.splitext(ComicTitle)
+                stem = stem if extension.lower() in VALID_EXTENSIONS else ComicTitle
+                album_title = strip_trailing_tags(stem)
+                if not series_titles_match(album_title, match_name):
+                    self._reject("rejected.series_mismatch")
+                tags = stem[len(album_title) :].casefold()
+                if re.search(
+                    r"\b(?:french|german|spanish|italian|dutch|portuguese|japanese|chinese|russian|polish)\b", tags
+                ):
+                    self._reject("rejected.series_mismatch")
+                parsed_comic = {
+                    "booktype": "One-Shot",
+                    "issue_number": "1",
+                    "series_volume": None,
+                    "issue_year": None,
+                }
             elif manga_release:
                 from comicarr.app.manga.manga_parser import VALID_EXTENSIONS, parse_manga_filename
                 from comicarr.app.search.packs import pack_shaped
@@ -900,8 +921,12 @@ class EvaluationSession:
             "booktype: %s / parsed_booktype: %s [ignore_booktype: %s]"
             % (booktype, parsed_comic["booktype"], ignore_booktype)
         )
-        if manga_release:
-            filecomic = {"process_status": "match", "justthedigits": parsed_comic["issue_number"], "booktype": "Manga"}
+        if manga_release or catalog_album:
+            filecomic = {
+                "process_status": "match",
+                "justthedigits": parsed_comic["issue_number"],
+                "booktype": parsed_comic["booktype"],
+            }
         elif parsed_comic["parse_status"] == "success" and (
             all([booktype is None, parsed_comic["booktype"] == "issue"])
             or all([booktype == "Print", parsed_comic["booktype"] == "issue"])
@@ -1356,6 +1381,7 @@ class EvaluationSession:
                     self._reject("rejected.issue_mismatch")
                 if (
                     manga_release
+                    or catalog_album
                     or all([intIss is not None, comintIss is not None])
                     and int(intIss) == int(comintIss)
                     or (

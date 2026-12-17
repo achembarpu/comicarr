@@ -7,11 +7,9 @@ import {
   LayoutGrid,
   LayoutList,
   Search as SearchIcon,
-  Settings,
 } from "lucide-react";
 import PageShell from "@/components/layout/PageShell";
 import { Button } from "@/components/ui/button";
-import { Callout } from "@/components/ui/callout";
 import {
   Select,
   SelectContent,
@@ -99,8 +97,7 @@ const mangaSortMapping: Record<string, string> = {
 
 export default function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { comicsEnabled, comicsConfigured, mangaEnabled, isLoaded } =
-    useContentSources();
+  const { comicsEnabled, mangaEnabled, isLoaded } = useContentSources();
 
   const urlQuery = searchParams.get("q") || "";
   const urlPage = parseInt(searchParams.get("page") || "1") || 1;
@@ -232,7 +229,9 @@ export default function SearchPage() {
   const providerNote =
     searchMode === "manga"
       ? t`Searched MangaDex`
-      : t`Searched ComicVine and Metron`;
+      : searchResults.some((result) => result.metadata_source === "openlibrary")
+        ? "Open Library"
+        : t`Searched ComicVine and Metron`;
 
   return (
     <PageShell scroll="own" className="overflow-hidden">
@@ -301,23 +300,6 @@ export default function SearchPage() {
             </Button>
           </label>
         </form>
-        {isLoaded && searchMode === "comic" && !comicsConfigured && (
-          <Callout
-            tone="warning"
-            className="mt-3 text-[13px]"
-            data-testid="search-missing-key"
-          >
-            <Trans>
-              Comic search needs a Comic Vine API key.{" "}
-              <Link
-                to="/settings?section=api"
-                className="font-medium underline underline-offset-2"
-              >
-                Add it in Sources and keys
-              </Link>
-            </Trans>
-          </Callout>
-        )}
 
         <div className="flex flex-wrap items-center gap-3 border-b border-border-subtle py-4">
           {showBothTabs && (
@@ -419,26 +401,12 @@ export default function SearchPage() {
 
         {error && (
           <div className="px-8 py-6">
-            {searchMode === "comic" && !comicsConfigured ? (
-              <EmptyState
-                variant="custom"
-                icon={Settings}
-                eyebrow={t`PROVIDER · NOT CONFIGURED`}
-                title={t`Comic Vine API key required`}
-                description={t`Add a Comic Vine API key in Settings → Sources and keys to search comics.`}
-                action={{
-                  label: t`Open Sources and keys`,
-                  to: "/settings?section=api",
-                }}
-              />
-            ) : (
-              <EmptyState
-                variant="custom"
-                eyebrow={t`SEARCH · ERROR`}
-                title={t`Search failed`}
-                description={error.message}
-              />
-            )}
+            <EmptyState
+              variant="custom"
+              eyebrow={t`SEARCH · ERROR`}
+              title={t`Search failed`}
+              description={error.message}
+            />
           </div>
         )}
 

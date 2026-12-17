@@ -985,3 +985,21 @@ def test_collection_labels_do_not_prove_issue_coverage(title, series):
     result = _evaluate(_entry(title=title), _info(ComicName=series, allow_packs=True))
     assert _reason(result) == "rejected.unverified_collection"
     assert _handoff(result) is None
+
+
+def test_openlibrary_album_checks_full_title_and_explicit_language():
+    info = _info(
+        ComicName="Tintin in Tibet",
+        ComicID="olc-OL151071W-OL16188898M",
+        booktype="One-Shot",
+        StoreDate=None,
+        IssueDate=None,
+        cmloopit=4,
+    )
+    for title, expected in (
+        ("Tintin in Tibet (1960) (Digital) [CBZ]", "accepted.issue"),
+        ("Tintin in Tibet (1960) (French) [CBZ]", "rejected.series_mismatch"),
+        ("Tintin in America (1960) (Digital) [CBZ]", "rejected.series_mismatch"),
+    ):
+        result = _evaluate(_entry(title=title), info)
+        assert _reason(result) == expected

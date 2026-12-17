@@ -970,3 +970,54 @@ def test_torrent_descriptor_accepts_prowlarr_magnet_payload_or_redirect(isolated
         else:
             mock.get(link, body=magnet)
         assert acquisition._descriptor(link, torrent=True) == magnet
+
+
+def test_comic_search_falls_back_to_a_verified_english_graphic_edition(isolated, monkeypatch, tmp_path):
+    from sqlalchemy import select
+
+    from comicarr.app.core.tables import comics, issues
+    from comicarr.app.metadata import openlibrary_comics
+    from comicarr.app.search import mb
+
+    base = "https://openlibrary.org"
+    work = "OL151071W"
+    edition = "OL16188898M"
+    identifier = f"olc-{work}-{edition}"
+    documented = {
+        "key": f"/works/{work}",
+        "title": "Tintin au Tibet",
+        "author_name": ["Hergé"],
+        "first_publish_year": 1960,
+        "subject_key": ["bandes_dessinées"],
+        "editions": {"docs": [{"key": f"/books/{edition}", "title": "Tintin in Tibet", "language": ["eng"]}]},
+    }
+    unrelated = dict(documented, key="/works/OL9999W", subject_key=["fiction"])
+    monkeypatch.setattr(mb, "findComic", lambda *_args, **_kwargs: {"results": []})
+    comics_root = tmp_path / "graphic-library"
+    comics_root.mkdir()
+    monkeypatch.setattr(openlibrary_comics.location, "default_series_location", lambda _: str(comics_root))
+
+    with responses.RequestsMock() as mock:
+        mock.get(f"{base}/search.json", json={"docs": [unrelated, documented]})
+        mock.get(
+            f"{base}/books/{edition}.json",
+            json={
+                "key": f"/books/{edition}",
+                "title": "Tintin in Tibet",
+                "languages": [{"key": "/languages/eng"}],
+                "works": [{"key": f"/works/{work}"}],
+            },
+        )
+        result = isolated.api.post("/api/search/comics", json={"name": "Tintin"}).json()
+        assert [(row["name"], row["comicid"], row["in_library"]) for row in result["results"]] == [
+            ("Tintin in Tibet", identifier, False)
+        ]
+        for _ in range(2):
+            added = isolated.api.post("/api/search/add", json={"id": identifier})
+            assert added.json()["success"], added.text
+        result = isolated.api.post("/api/search/comics", json={"name": "Tintin"}).json()
+        assert result["results"][0]["in_library"]
+    tracked = db.select_one(select(comics).where(comics.c.ComicID == identifier))
+    assert tracked["ContentType"] == "comic" and tracked["MetadataSource"] == "openlibrary"
+    entries = db.select_all(select(issues).where(issues.c.ComicID == identifier))
+    assert [(entry["Issue_Number"], entry["IssueName"]) for entry in entries] == [("1", "Tintin in Tibet")]

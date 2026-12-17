@@ -121,7 +121,10 @@ def test_metron_url_preserves_provider_identity(providers, query):
         "https://[broken/series/99/",
     ],
 )
-def test_text_numbers_and_unsupported_urls_remain_text_searches(providers, query):
+def test_text_numbers_and_unsupported_urls_remain_text_searches(providers, query, monkeypatch):
+    from comicarr.app.metadata import openlibrary_comics
+
+    monkeypatch.setattr(openlibrary_comics, "search", lambda *_args, **_kwargs: {"pagination": {"total": 0}})
     assert find_comic(providers, query) == {"results": []}
     providers.name_search.assert_called_once()
     assert providers.name_search.call_args.args[0] == query

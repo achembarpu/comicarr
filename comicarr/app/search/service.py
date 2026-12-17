@@ -104,6 +104,26 @@ def find_comic(
         comic["in_library"] = comic.get("haveit") != "No"
         return comic
 
+    if (
+        mode == "series"
+        and type_ == "comic"
+        and content_type in (None, "comic")
+        and (not searchresults or isinstance(searchresults, dict) and not searchresults.get("results"))
+    ):
+        from comicarr.app.metadata import openlibrary_comics
+
+        if (parsed_limit is not None and parsed_limit < 1) or (parsed_offset is not None and parsed_offset < 0):
+            return {"error": "Invalid pagination parameters"}
+        try:
+            fallback = openlibrary_comics.search(
+                name, limit=min(parsed_limit or 25, 50), offset=parsed_offset or 0, sort=sort
+            )
+        except requests.RequestException:
+            logger.warn("[SEARCH] Open Library comic metadata is temporarily unavailable.")
+        else:
+            if fallback["pagination"]["total"]:
+                return fallback
+
     if isinstance(searchresults, dict) and searchresults.get("error"):
         # A provider failure (MangaDex says so with ``error``), not a no-match.
         return {"error": searchresults["error"]}
@@ -164,6 +184,16 @@ def find_manga(ctx, name, limit=None, offset=None, sort=None):
 
 def add_comic(ctx, comic_id, folder=None, *, want=False):
     """Add a comic to the watchlist via the Series add seam."""
+    from comicarr.app.common.series_kind import openlibrary_comic_id
+
+    if openlibrary_comic_id(comic_id):
+        from comicarr.app.metadata import openlibrary_comics
+
+        try:
+            return openlibrary_comics.add(ctx, comic_id, folder, want=want)
+        except requests.RequestException:
+            return {"success": False, "status": 502, "error": "Open Library comic metadata is temporarily unavailable."}
+
     from comicarr.app.metadata import metron
     from comicarr.app.series import add as series_add
     from comicarr.app.series import location as series_location
