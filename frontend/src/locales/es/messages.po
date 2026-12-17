@@ -1403,10 +1403,6 @@ msgstr "Añadir {name} a una carpeta"
 msgid "Add {title}"
 msgstr "Añadir {title}"
 
-#: src/pages/SearchPage.tsx
-msgid "Add a Comic Vine API key in Settings → Sources and keys to search comics."
-msgstr "Añade una clave de API de Comic Vine en Ajustes → Fuentes y claves para buscar cómics."
-
 #: src/components/storyarcs/ArcSearch.tsx
 msgid "Add a Comic Vine API key in Settings → Sources and keys to search story arcs."
 msgstr "Añade una clave de API de Comic Vine en Ajustes → Fuentes y claves para buscar arcos argumentales."
@@ -2668,10 +2664,6 @@ msgstr "Falló el análisis de la biblioteca de cómics."
 msgid "Comic library scan started."
 msgstr "Análisis de la biblioteca de cómics iniciado."
 
-#: src/pages/SearchPage.tsx
-msgid "Comic search needs a Comic Vine API key. <0>Add it in Sources and keys</0>"
-msgstr "La búsqueda de cómics necesita una clave de API de Comic Vine. <0>Añádela en Fuentes y claves</0>"
-
 #: src/components/settings/ApiTab.tsx
 msgid "Comic Vine"
 msgstr "Comic Vine"
@@ -2689,7 +2681,6 @@ msgid "Comic Vine API key must be 40 characters"
 msgstr "La clave de API de Comic Vine debe tener 40 caracteres"
 
 #: src/components/storyarcs/ArcSearch.tsx
-#: src/pages/SearchPage.tsx
 msgid "Comic Vine API key required"
 msgstr "Se necesita una clave de API de Comic Vine"
 
@@ -7044,7 +7035,6 @@ msgstr "Abrir serie"
 
 #: src/components/activity/attention/SystemProblems.tsx
 #: src/components/storyarcs/ArcSearch.tsx
-#: src/pages/SearchPage.tsx
 msgid "Open Sources and keys"
 msgstr "Abrir Fuentes y claves"
 
@@ -7356,7 +7346,6 @@ msgid "Provider"
 msgstr "Proveedor"
 
 #: src/components/storyarcs/ArcSearch.tsx
-#: src/pages/SearchPage.tsx
 msgid "PROVIDER · NOT CONFIGURED"
 msgstr "PROVEEDOR · SIN CONFIGURAR"
 
@@ -8801,6 +8790,10 @@ msgstr "Se buscó {label}"
 #: src/pages/SearchPage.tsx
 msgid "Searched MangaDex"
 msgstr "Se buscó en MangaDex"
+
+#: src/pages/SearchPage.tsx
+msgid "Searched Open Library"
+msgstr ""
 
 #: src/components/series/SeriesSearchProviders.tsx
 msgid "Searches for this series try providers from the top down. Untick a provider to skip it for this series only."

@@ -1403,10 +1403,6 @@ msgstr "إضافة {name} إلى مجلد"
 msgid "Add {title}"
 msgstr "إضافة {title}"
 
-#: src/pages/SearchPage.tsx
-msgid "Add a Comic Vine API key in Settings → Sources and keys to search comics."
-msgstr "أضف مفتاح Comic Vine API في الإعدادات ← المصادر والمفاتيح للبحث عن القصص المصورة."
-
 #: src/components/storyarcs/ArcSearch.tsx
 msgid "Add a Comic Vine API key in Settings → Sources and keys to search story arcs."
 msgstr "أضف مفتاح Comic Vine API في الإعدادات ← المصادر والمفاتيح للبحث عن الأقواس القصصية."
@@ -2668,10 +2664,6 @@ msgstr "فشل فحص مكتبة القصص المصورة."
 msgid "Comic library scan started."
 msgstr "بدأ فحص مكتبة القصص المصورة."
 
-#: src/pages/SearchPage.tsx
-msgid "Comic search needs a Comic Vine API key. <0>Add it in Sources and keys</0>"
-msgstr "يحتاج البحث عن القصص المصورة إلى مفتاح API من Comic Vine. <0>أضِفه في المصادر والمفاتيح</0>"
-
 #: src/components/settings/ApiTab.tsx
 msgid "Comic Vine"
 msgstr "Comic Vine"
@@ -2689,7 +2681,6 @@ msgid "Comic Vine API key must be 40 characters"
 msgstr "يجب أن يتكون مفتاح Comic Vine API من 40 حرفًا"
 
 #: src/components/storyarcs/ArcSearch.tsx
-#: src/pages/SearchPage.tsx
 msgid "Comic Vine API key required"
 msgstr "مفتاح Comic Vine API مطلوب"
 
@@ -7044,7 +7035,6 @@ msgstr "فتح السلسلة"
 
 #: src/components/activity/attention/SystemProblems.tsx
 #: src/components/storyarcs/ArcSearch.tsx
-#: src/pages/SearchPage.tsx
 msgid "Open Sources and keys"
 msgstr "فتح المصادر والمفاتيح"
 
@@ -7356,7 +7346,6 @@ msgid "Provider"
 msgstr "المزوّد"
 
 #: src/components/storyarcs/ArcSearch.tsx
-#: src/pages/SearchPage.tsx
 msgid "PROVIDER · NOT CONFIGURED"
 msgstr "المزوّد · غير مُعد"
 
@@ -8801,6 +8790,10 @@ msgstr "تم البحث عن {label}"
 #: src/pages/SearchPage.tsx
 msgid "Searched MangaDex"
 msgstr "تم البحث في MangaDex"
+
+#: src/pages/SearchPage.tsx
+msgid "Searched Open Library"
+msgstr ""
 
 #: src/components/series/SeriesSearchProviders.tsx
 msgid "Searches for this series try providers from the top down. Untick a provider to skip it for this series only."

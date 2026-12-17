@@ -1403,10 +1403,6 @@ msgstr "Adicionar {name} a uma pasta"
 msgid "Add {title}"
 msgstr "Adicionar {title}"
 
-#: src/pages/SearchPage.tsx
-msgid "Add a Comic Vine API key in Settings → Sources and keys to search comics."
-msgstr "Adicione uma chave de API do Comic Vine em Configurações → Fontes e chaves para buscar quadrinhos."
-
 #: src/components/storyarcs/ArcSearch.tsx
 msgid "Add a Comic Vine API key in Settings → Sources and keys to search story arcs."
 msgstr "Adicione uma chave de API do Comic Vine em Configurações → Fontes e chaves para buscar arcos de história."
@@ -2668,10 +2664,6 @@ msgstr "A verificação da biblioteca de HQs falhou."
 msgid "Comic library scan started."
 msgstr "Verificação da biblioteca de HQs iniciada."
 
-#: src/pages/SearchPage.tsx
-msgid "Comic search needs a Comic Vine API key. <0>Add it in Sources and keys</0>"
-msgstr "A busca de quadrinhos precisa de uma chave de API do Comic Vine. <0>Adicione em Fontes e chaves</0>"
-
 #: src/components/settings/ApiTab.tsx
 msgid "Comic Vine"
 msgstr "Comic Vine"
@@ -2689,7 +2681,6 @@ msgid "Comic Vine API key must be 40 characters"
 msgstr "A chave de API do Comic Vine precisa ter 40 caracteres"
 
 #: src/components/storyarcs/ArcSearch.tsx
-#: src/pages/SearchPage.tsx
 msgid "Comic Vine API key required"
 msgstr "Chave de API do Comic Vine obrigatória"
 
@@ -7044,7 +7035,6 @@ msgstr "Abrir série"
 
 #: src/components/activity/attention/SystemProblems.tsx
 #: src/components/storyarcs/ArcSearch.tsx
-#: src/pages/SearchPage.tsx
 msgid "Open Sources and keys"
 msgstr "Abrir Fontes e chaves"
 
@@ -7356,7 +7346,6 @@ msgid "Provider"
 msgstr "Provedor"
 
 #: src/components/storyarcs/ArcSearch.tsx
-#: src/pages/SearchPage.tsx
 msgid "PROVIDER · NOT CONFIGURED"
 msgstr "PROVEDOR · NÃO CONFIGURADO"
 
@@ -8801,6 +8790,10 @@ msgstr "{label} buscado"
 #: src/pages/SearchPage.tsx
 msgid "Searched MangaDex"
 msgstr "Busca feita no MangaDex"
+
+#: src/pages/SearchPage.tsx
+msgid "Searched Open Library"
+msgstr ""
 
 #: src/components/series/SeriesSearchProviders.tsx
 msgid "Searches for this series try providers from the top down. Untick a provider to skip it for this series only."
