@@ -2047,6 +2047,10 @@ msgstr "自动版本检查和对外通告。"
 msgid "Automatically create series folders for imported files"
 msgstr "自动为导入的文件创建系列文件夹"
 
+#: src/components/settings/DownloadClientsTab.tsx
+msgid "Automatically import completed torrents"
+msgstr ""
+
 #: src/components/settings/MediaManagementTab.tsx
 msgid "Automatically import matching files from the Import Inbox. Turn off to review every file; suggested matches are kept."
 msgstr "自动从导入收件箱导入匹配的文件。关闭后每个文件都需审核；建议的匹配会保留。"
@@ -2716,6 +2720,10 @@ msgstr "Comicarr 可以从零开始，也可以从 Mylar3 安装中导入你现�
 #: src/pages/DiscoverPage.tsx
 msgid "Comicarr can suggest series you might enjoy based on the library you already track. Configure an AI provider in Settings to enable recommendations."
 msgstr "Comicarr 可以根据你已跟踪的书库推荐你可能喜欢的系列。在设置中配置 AI 提供方即可启用推荐。"
+
+#: src/components/settings/DownloadClientsTab.tsx
+msgid "Comicarr copies the finished archives from the shared save path before importing. Restart Comicarr after enabling this setting."
+msgstr ""
 
 #: src/components/series/SeriesFolder.tsx
 msgid "Comicarr could not change the folder. Try again."
