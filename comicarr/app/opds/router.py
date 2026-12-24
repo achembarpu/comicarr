@@ -1382,8 +1382,6 @@ def _resolve_issue_file(issue_id):
 
 @router.get("/ebooks", dependencies=[Depends(require_opds_auth)])
 def opds_ebooks(index: int = Query(0, ge=0, le=2_147_483_647), q: str = Query("", max_length=250)):
-    if not runtime.current().config.OPDS_ENABLE:
-        return _not_enabled()
     page_size = min(50, max(1, _page_size()))
     books, has_next = ebook_service.catalog_page(index, page_size, q)
     links = [
@@ -1444,8 +1442,6 @@ def opds_ebooks(index: int = Query(0, ge=0, le=2_147_483_647), q: str = Query(""
 
 @router.get("/ebooks/search.xml", dependencies=[Depends(require_opds_auth)])
 def opds_ebook_search_description():
-    if not runtime.current().config.OPDS_ENABLE:
-        return _not_enabled()
     template = quoteattr(_opds_url("ebooks") + "?q={searchTerms}")
     return Response(
         '<?xml version="1.0" encoding="UTF-8"?>'
@@ -1459,8 +1455,6 @@ def opds_ebook_search_description():
 
 @router.get("/ebooks/{book_id}.jpg", dependencies=[Depends(require_opds_auth)])
 def opds_ebook_cover(book_id: str):
-    if not runtime.current().config.OPDS_ENABLE:
-        return _not_enabled()
     book = ebook_service.get_book(book_id)
     row = ebook_service.cover(book_id) if book and ebook_service.library_file(book) else None
     if row is None:
@@ -1470,8 +1464,6 @@ def opds_ebook_cover(book_id: str):
 
 @router.api_route("/ebooks/{book_id}.epub", methods=["GET", "HEAD"], dependencies=[Depends(require_opds_auth)])
 def opds_ebook_file(book_id: str):
-    if not runtime.current().config.OPDS_ENABLE:
-        return _not_enabled()
     book = ebook_service.get_book(book_id)
     path = ebook_service.library_file(book) if book else None
     if path is None:
