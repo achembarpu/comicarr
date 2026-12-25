@@ -132,40 +132,52 @@ class TorrentClient(object):
 
         logger.debug('Torrent Hash (load_torrent): "%s"' % hash)
 
-        if self.find_torrent(hash):
-            logger.info("load_torrent: Torrent already exists!")
-            return {"status": False, "error": "Torrent already exists"}
-        else:
-            logger.info("Torrent not added yet, trying to add it now!")
+        existing = self.get_torrent(hash)
+        if existing:
+            entry = next((item for item in self.list_torrents(hash) if item["hash"].lower() == hash.lower()), None)
+            if (
+                entry is None
+                or (entry.get("category") or None) != destination.category
+                or (
+                    destination.savepath is not None
+                    and (entry.get("save_path") or "").rstrip("/\\") != destination.savepath.rstrip("/\\")
+                )
+            ):
+                logger.warning("Existing qBittorrent torrent does not match the requested destination")
+                return {"status": False, "error": "Torrent already exists in a different or unknown destination"}
+            logger.info("Reusing the existing qBittorrent torrent")
+            return self._torrent_info(hash, existing, destination.category)
 
-            addargs = {}
-            if destination.category is not None:
-                addargs.update({"category": destination.category})
-                logger.info("Setting download label to: %s" % destination.category)
-            if destination.savepath is not None:
-                addargs.update({"save_path": destination.savepath})
-                logger.info("Forcing download location to: %s" % destination.savepath)
-            if runtime.current().config.QBITTORRENT_LOADACTION == "pause":
-                addargs.update({"is_paused": True})
-                logger.info("Attempting to add torrent in paused state")
+        logger.info("Torrent not added yet, trying to add it now!")
 
-            if filepath.startswith("magnet"):
-                try:
-                    self.client.torrents_add(urls=filepath, **addargs)
-                except Exception as e:
-                    logger.error("Torrent not added - %s" % e)
-                    return {"status": False, "error": e}
-                else:
-                    logger.debug("Successfully submitted for add as a magnet. Verifying item is now on client.")
+        addargs = {}
+        if destination.category is not None:
+            addargs.update({"category": destination.category})
+            logger.info("Setting download label to: %s" % destination.category)
+        if destination.savepath is not None:
+            addargs.update({"save_path": destination.savepath})
+            logger.info("Forcing download location to: %s" % destination.savepath)
+        if runtime.current().config.QBITTORRENT_LOADACTION == "pause":
+            addargs.update({"is_paused": True})
+            logger.info("Attempting to add torrent in paused state")
+
+        if filepath.startswith("magnet"):
+            try:
+                self.client.torrents_add(urls=filepath, **addargs)
+            except Exception as e:
+                logger.error("Torrent not added - %s" % e)
+                return {"status": False, "error": e}
             else:
-                try:
-                    with open(filepath, "rb") as torrent_content:
-                        self.client.torrents_add(torrent_files=torrent_content.read(), **addargs)
-                except Exception as e:
-                    logger.error("Torrent not added - %s" % e)
-                    return {"status": False, "error": e}
-                else:
-                    logger.debug("Successfully submitted for add via file. Verifying item is now on client.")
+                logger.debug("Successfully submitted for add as a magnet. Verifying item is now on client.")
+        else:
+            try:
+                with open(filepath, "rb") as torrent_content:
+                    self.client.torrents_add(torrent_files=torrent_content.read(), **addargs)
+            except Exception as e:
+                logger.error("Torrent not added - %s" % e)
+                return {"status": False, "error": e}
+            else:
+                logger.debug("Successfully submitted for add via file. Verifying item is now on client.")
 
         if runtime.current().config.QBITTORRENT_LOADACTION == "force_start":
             logger.info("Attempting to force start torrent")
@@ -185,26 +197,23 @@ class TorrentClient(object):
         if not tinfo:
             logger.warning("Torrent was not added: qBittorrent does not list it after submission")
             return {"status": False, "error": "Torrent not found on qBittorrent after adding it"}
-        else:
-            logger.info("Torrent successfully added!")
-            filelist = self.torrent_files(hash)
-            if len(filelist) == 1:
-                to_name = filelist[0]["name"]
-            else:
-                to_name = tinfo["save_path"]
 
-            torrent_info = {
-                "hash": hash,
-                "files": filelist,
-                "name": to_name,
-                "total_filesize": tinfo["total_size"],
-                "folder": tinfo["save_path"],
-                "time_started": tinfo["addition_date"],
-                "label": destination.category,
-                "status": True,
-            }
+        logger.info("Torrent successfully added!")
+        return self._torrent_info(hash, tinfo, destination.category)
 
-            return torrent_info
+    def _torrent_info(self, hash, properties, category):
+        files = self.torrent_files(hash)
+        save_path = properties["save_path"]
+        return {
+            "hash": hash,
+            "files": files,
+            "name": files[0]["name"] if len(files) == 1 else save_path,
+            "total_filesize": properties["total_size"],
+            "folder": save_path,
+            "time_started": properties["addition_date"],
+            "label": category,
+            "status": True,
+        }
 
     def get_the_hash(self, filepath):
         from comicarr.app.common.torrent_hash import info_hash_of_file
