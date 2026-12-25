@@ -871,7 +871,6 @@ def start(ctx):
             _add_recurring_job(
                 func=ebook_tick,
                 id="ebook_acquisition",
-                name="Ebook acquisition and import",
                 trigger=IntervalTrigger(minutes=3, timezone="UTC"),
                 replace_existing=True,
             )

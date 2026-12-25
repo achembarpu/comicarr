@@ -48,6 +48,7 @@ _SPECS = (
     JobSpec("manga_sync", "Manga ledger sync", interval_key="DBUPDATE_INTERVAL", runnable=True),
     JobSpec("sab_completed_reconcile", "SABnzbd Completed Reconcile"),
     JobSpec("inflight_recheck", "In-flight Re-check"),
+    JobSpec("ebook_acquisition", "Ebook acquisition and import"),
     JobSpec("ledger_retention", "Ledger Retention"),
     JobSpec("activity_retention", "Activity Event Retention"),
     JobSpec("interactive_search_retention", "Interactive Search Retention"),
