@@ -44,6 +44,7 @@ class SeriesProvider(str, Enum):
     """Who issued a Series id."""
 
     COMICVINE = "comicvine"
+    GRAND_COMICS_DATABASE = "gcd"
     MANGADEX = "mangadex"
     MYANIMELIST = "myanimelist"
 
@@ -51,6 +52,7 @@ class SeriesProvider(str, Enum):
 MANGA_PROVIDERS = frozenset({SeriesProvider.MANGADEX, SeriesProvider.MYANIMELIST})
 
 _PROVIDER_PREFIXES: dict[SeriesProvider, str] = {
+    SeriesProvider.GRAND_COMICS_DATABASE: "gcd-",
     SeriesProvider.MANGADEX: "md-",
     SeriesProvider.MYANIMELIST: "mal-",
 }
@@ -68,6 +70,10 @@ def _series_id_of(series: str | Mapping | None) -> str:
     if isinstance(series, Mapping):
         return str(series.get("ComicID") or "")
     return str(series)
+
+
+def gcd_series_id(series_id):
+    return re.fullmatch(r"gcd-([1-9][0-9]{0,11})", str(series_id or ""))
 
 
 def openlibrary_comic_id(series_id):
@@ -225,6 +231,7 @@ _PROVIDER_PAGE = {
         "ComicVine",
         "https://comicvine.gamespot.com/volume/4050-{id}/",
     ),
+    SeriesProvider.GRAND_COMICS_DATABASE: ("Grand Comics Database", "https://www.comics.org/series/{id}/"),
     SeriesProvider.MANGADEX: ("MangaDex", "https://mangadex.org/title/{id}"),
     SeriesProvider.MYANIMELIST: (
         "MyAnimeList",
