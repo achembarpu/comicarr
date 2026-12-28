@@ -671,3 +671,91 @@ def test_cleanup_phantom_issue_rows_skips_referenced_ids(activity_db):
     assert result == {"copied": 1, "deleted": 1}
     assert db.select_one(select(issues).where(issues.c.IssueID == "A1")) is not None
     assert db.select_one(select(issues).where(issues.c.IssueID == "SA1")) is None
+
+
+def _park_manga_chapters(engine, tmp_path, chapters):
+    import json
+
+    from comicarr.app.manga import volumes
+
+    series_dir, _ = _placed_library_file(tmp_path)
+    comic_id = "md-example"
+    with engine.begin() as conn:
+        conn.execute(insert(comics).values(ComicID=comic_id, ComicLocation=series_dir, ContentType="manga"))
+        for number in chapters:
+            issue_id = f"{comic_id}-ch{number}"
+            conn.execute(
+                insert(issues).values(
+                    IssueID=issue_id,
+                    ComicID=comic_id,
+                    ChapterNumber=number,
+                    VolumeNumber="1",
+                    Status="Snatched",
+                    AcquisitionIntent="wanted" if number == "1" else None,
+                )
+            )
+            conn.execute(insert(nzblog).values(IssueID=issue_id, NZBName="Saga", PROVIDER="Prowlarr", ID=number))
+            conn.execute(
+                insert(pipeline_journal).values(
+                    **_journal(
+                        release_key=issue_id + "|Prowlarr",
+                        issueid=issue_id,
+                        provider="Prowlarr",
+                        downloader_type="qbittorrent" if number == "1" else "torrent",
+                        stage="manual_review",
+                        stage_rank=55,
+                        status="manual_review",
+                        fail_reason="recovery_attempts_exhausted:post_processing",
+                        payload_json=json.dumps({"comicid": comic_id, "issueid": issue_id}),
+                    )
+                )
+            )
+    volumes.record_volume(comic_id, "1", volumes.DOWNLOADED, location="Saga v01.cbz")
+    return comic_id
+
+
+def test_reconcile_stranded_manga_chapters_as_covered(activity_db, tmp_path):
+    from comicarr.app.manga import volumes
+    from comicarr.app.series.queries import ISSUES_COLUMNS
+    from comicarr.app.series.service import project_issue_state
+
+    comic_id = _park_manga_chapters(activity_db, tmp_path, ("1", "2", "3", "4", "4.5"))
+    assert band_reconcile.reconcile_existing_excluded_rows()["closed_fulfilled"] == 5
+    assert band_reconcile.reconcile_existing_excluded_rows()["closed_fulfilled"] == 0
+    assert {row["status"] for row in db.select_all(select(pipeline_journal))} == {"imported"}
+    assert db.select_one(select(nzblog)) is None
+    chapters = db.select_all(select(*ISSUES_COLUMNS))
+    assert {row["id"] for row in chapters} == volumes.covered_chapter_ids(comic_id)
+    assert [row["chapterNumber"] for row in chapters if row["status"] == "Wanted"] == ["1"]
+    projected = [project_issue_state(row, series_status="Active") for row in chapters]
+    view, _, _ = volumes.series_view(comic_id, projected)
+    assert len(view) == volumes.owned_chapter_count(comic_id) == 5
+    assert all(row["covered"] and not row["inFlight"] and not row["eligible"] and not row["owned"] for row in view)
+
+
+@pytest.mark.parametrize("reason", ["missing", "no-volume", "operator-end", "open", "unstamped"])
+def test_reconcile_keeps_unproven_or_active_manga_chapter(activity_db, tmp_path, monkeypatch, reason):
+    from comicarr.app.downloads import journal
+    from comicarr.app.manga import volumes
+
+    comic_id = _park_manga_chapters(activity_db, tmp_path, ("2",))
+    if reason == "missing":
+        (tmp_path / "library" / "Saga" / "Saga v01.cbz").unlink()
+    elif reason == "no-volume":
+        volumes.set_volume_end(comic_id, "1", "4")
+        with activity_db.begin() as conn:
+            conn.execute(issues.update().values(VolumeNumber=None))
+    elif reason == "operator-end":
+        volumes.set_volume_end(comic_id, "1", "1")
+    elif reason == "open":
+        with activity_db.begin() as conn:
+            conn.execute(
+                insert(pipeline_journal).values(
+                    **_journal(release_key="active", issueid="md-example-ch2", stage="snatched", stage_rank=10)
+                )
+            )
+    elif reason == "unstamped":
+        monkeypatch.setattr(journal, "stamp_resolution", lambda *args, **kwargs: False)
+    assert band_reconcile.reconcile_existing_excluded_rows()["closed_fulfilled"] == 0
+    assert db.select_one(select(issues))["Status"] == "Snatched"
+    assert db.select_one(select(nzblog)) is not None
