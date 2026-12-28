@@ -2207,7 +2207,8 @@ def issue_status(IssueID):
 
 def set_manga_volume_end(comic_id, volume_number, last_chapter):
     """Record the chapter an operator says a manga volume ends at; None clears it."""
-    from comicarr.app.manga.volumes import set_volume_end
+    from comicarr.app.downloads.recovery import release_settled_volume_chapters
+    from comicarr.app.manga.volumes import recount_have, set_volume_end
 
     comic = series_queries.get_comic(comic_id)
     if not comic:
@@ -2222,4 +2223,6 @@ def set_manga_volume_end(comic_id, volume_number, last_chapter):
             "error": "Give a volume number and a last chapter above zero",
             "code": "invalid_volume_end",
         }
+    release_settled_volume_chapters(comic_id)
+    recount_have(comic_id)
     return {"success": True, "last_chapter": end}

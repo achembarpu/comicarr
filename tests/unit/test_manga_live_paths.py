@@ -403,10 +403,9 @@ def test_search_init_wires_volume_queries_instead_of_alternatesearch():
         "volume altnames must be rewritten once per rss/api pass, before providers iterate them"
     )
 
-    # the AlternateSearch injection is reachable only for a NON-volume target
-    guard = source.index("if not manga_volume_target:")
-    injection = source.index('AlternateSearch = manga_alt_str + "##" + AlternateSearch')
-    assert guard < injection, "volume terms are being injected into AlternateSearch again"
+    # Numbered query terms are built after the alias split, so punctuation in
+    # a series title cannot split a query into fragments.
+    assert 'AlternateSearch = manga_alt_str + "##" + AlternateSearch' not in source
 
 
 def test_a_multi_digit_fraction_survives_padding():

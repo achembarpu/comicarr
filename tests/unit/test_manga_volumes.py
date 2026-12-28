@@ -221,3 +221,101 @@ def test_the_startup_recount_corrects_only_series_that_hold_a_volume():
     assert volumes.recount_series_with_volumes() == 1
     assert _stored_have("md-x") == 2
     assert _stored_have("md-y") == 7
+
+
+def _settled_chapters(tmp_path, count, snatched, ends, *, tag=None):
+    from comicarr.app.core.tables import comics, issues, pipeline_journal
+
+    _seed_chapters("md-x", [(n, tag, "Snatched" if n <= snatched else "Wanted") for n in range(1, count + 1)])
+    with get_engine().begin() as conn:
+        conn.execute(comics.update().values(ComicLocation=str(tmp_path)))
+        conn.execute(
+            issues.update()
+            .where((issues.c.IssueID == "md-x-ch1") | (issues.c.Status == "Wanted"))
+            .values(AcquisitionIntent="wanted")
+        )
+        for n in range(1, count + 1):
+            statuses = ["ignored", "imported", "imported"] if n == 1 else [None if n <= snatched else "ignored"]
+            for index, status in enumerate(statuses):
+                conn.execute(
+                    pipeline_journal.insert().values(
+                        issueid=f"md-x-ch{n}",
+                        release_key=f"md-x-ch{n}|{index}",
+                        stage="manual_review" if status else "cancelled",
+                        status=status,
+                        stage_rank=55 if status else 65,
+                        updated_date="2026-01-01",
+                    )
+                )
+    for n, end in enumerate(ends, 1):
+        path = tmp_path / f"X v{n:02}.cbz"
+        path.write_bytes(b"archive")
+        volumes.record_volume("md-x", n, volumes.DOWNLOADED, location=path.name)
+        if end:
+            volumes.set_volume_end("md-x", n, end)
+
+
+def test_startup_releases_only_settled_chapters_inside_verified_ranges(tmp_path):
+    from sqlalchemy import select
+
+    from comicarr.app.core.tables import issues, pipeline_journal
+    from comicarr.app.series import queries
+
+    _settled_chapters(tmp_path, 65, 44, [7, 15, 23, 31, 39, 47, 55, 65])
+    with get_engine().connect() as conn:
+        history = conn.execute(select(pipeline_journal)).all()
+    volumes.recount_series_with_volumes()
+    assert _stored_have("md-x") == 65
+    assert queries.list_comics()[0]["Wanted"] == 0
+    assert queries.get_wanted_issues(limit=10, offset=0)["total"] == 0
+    with get_engine().connect() as conn:
+        assert conn.execute(select(pipeline_journal)).all() == history
+        assert set(conn.scalars(select(issues.c.Status))) == {"Wanted", "Skipped"}
+        assert len(conn.scalars(select(issues.c.IssueID).where(issues.c.AcquisitionIntent == "wanted")).all()) == 22
+
+
+def test_explicit_tag_and_batched_wanted_filter_preserve_intent(tmp_path):
+    from comicarr.app.series import queries
+    from tests.query_count import count_statements
+
+    _settled_chapters(tmp_path, 8, 1, [None], tag="1")
+    volumes.recount_series_with_volumes()
+    assert _stored_have("md-x") == 8
+    for i in range(8):
+        name = f"md-{i}"
+        _seed_chapters(name, [(1, "1", "Wanted"), (2, None, "Wanted")])
+        volumes.record_volume(name, 1, volumes.DOWNLOADED, location="X v01.cbz")
+    with count_statements(get_engine()) as counter:
+        page = queries.get_wanted_issues(limit=2, offset=1)
+    assert counter.count <= 4
+    assert page["total"] == 8
+    assert [row["Issue_Number"] for row in page["results"]] == ["2", "2"]
+
+
+def test_boundary_edit_recounts_without_releasing_active_or_unproven_chapters(tmp_path):
+    from sqlalchemy import select
+
+    from comicarr.app.core.tables import issues, pipeline_journal
+    from comicarr.app.series import service
+
+    _settled_chapters(tmp_path, 6, 6, [None, None, 6])
+    with get_engine().begin() as conn:
+        conn.execute(
+            pipeline_journal.insert().values(
+                issueid=None,
+                payload_json='{"issueid":"md-x-ch2"}',
+                release_key="active",
+                stage="snatched",
+                stage_rank=10,
+                updated_date="2026-01-02",
+            )
+        )
+    (tmp_path / "X v02.cbz").unlink()
+    volumes.recount_series_with_volumes()
+    assert _stored_have("md-x") == 0
+    assert service.set_manga_volume_end("md-x", "1", "2")["success"]
+    assert _stored_have("md-x") == 1
+    assert service.set_manga_volume_end("md-x", "2", "4")["success"]
+    assert _stored_have("md-x") == 3
+    with get_engine().connect() as conn:
+        assert set(conn.scalars(select(issues.c.ChapterNumber).where(issues.c.Status == "Snatched"))) == {"2", "3", "4"}

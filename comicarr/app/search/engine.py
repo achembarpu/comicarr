@@ -294,13 +294,14 @@ def unfiltered_pass_active():
 
 @contextmanager
 def unfiltered_series_pass():
-    """Scope an unfiltered series search: one bare-title query per indexer.
+    """Scope an unfiltered series search around a bare-title query per indexer.
 
     While active (#767): the bare-title pass runs on newznab as well as
     torznab, the pack-shaped pre-filter is skipped so every result reaches
     evaluation, RSS and alternate-name query variants are skipped so each
-    indexer is queried exactly once, and HTTP transport retries are disabled
-    so a failing indexer surfaces its error instead of being retried.
+    indexer sees only the primary title. Manga chapters can also look for a
+    pack beginning at the chapter's known volume. HTTP transport retries are
+    disabled so a failing indexer surfaces its error instead of being retried.
     """
 
     token = _UNFILTERED_SERIES_PASS.set(True)
@@ -449,8 +450,15 @@ def _search_init(
     # Generated chapter queries ("<series> c002", "<series> chapter 002")
     # already carry their number, so each is searched once as-is.
     manga_chapter_terms = frozenset()
+    manga_pack_term = None
+    manga_single_volume = False
     manga_volume_target = content_type == "manga" and is_volume_target(chapter_number, volume_number)
     if content_type == "manga":
+        from comicarr.app.manga.acquisition import normalize_manga_search_name, search_terms_for_target
+
+        ComicName = normalize_manga_search_name(ComicName)
+        if AlternateSearch:
+            AlternateSearch = normalize_manga_search_name(AlternateSearch)
         logger.fdebug("[SEARCH-MANGA] Manga content detected for %s" % ComicName)
         # A VOLUME target deliberately does not go through AlternateSearch.
         # gen_altnames() splits that string on `!` and `#`, which shreds a term
@@ -463,12 +471,14 @@ def _search_init(
             manga_terms = _build_manga_search_terms(ComicName, chapter_number, volume_number)
             if manga_terms:
                 manga_chapter_terms = frozenset(manga_terms)
-                manga_alt_str = "##".join(manga_terms)
+                if _allow_packs_enabled(allow_packs) and (manual or runtime.current().config.ENABLE_TORRENT_SEARCH):
+                    volume_terms = search_terms_for_target(ComicName, {"kind": "volume", "number": volume_number})
+                    manga_pack_term = next(iter(volume_terms), None)
+                    if unfiltered_pass_active() and str(volume_number) == "1" and str(ComicID).startswith("md-"):
+                        from comicarr.app.manga import mangadex
+
+                        manga_single_volume = mangadex.is_completed_single_volume(mangadex.get_manga_details(ComicID))
                 logger.fdebug("[SEARCH-MANGA] Generated %d search variations: %s" % (len(manga_terms), manga_terms))
-                if AlternateSearch and AlternateSearch != "None":
-                    AlternateSearch = manga_alt_str + "##" + AlternateSearch
-                else:
-                    AlternateSearch = manga_alt_str
 
     provider_list = provider_order(initial_run=True, comic_id=ComicID)
     if content_type == "manga":
@@ -636,6 +646,14 @@ def _search_init(
             manga_volume_terms = {name: name for name in names}
         elif manga_volume_target:
             altnames, manga_volume_terms = manga_volume_altnames(altnames, volume_number)
+        else:
+            generated = [] if unfiltered_pass_active() else sorted(manga_chapter_terms)
+            if manga_pack_term and searchmode != "rss":
+                generated.append(manga_pack_term)
+            existing = {entry["ComicName"] for entry in altnames}
+            altnames.extend(
+                {"ComicName": term, "unaltered_ComicName": ComicName} for term in generated if term not in existing
+            )
 
         while tmp_prov_count > prov_count:
             logger.fdebug("tmp_prov_count: %s / prov_count: %s" % (tmp_prov_count, prov_count))
@@ -800,6 +818,9 @@ def _search_init(
                     "allow_packs": allow_packs,
                     "manga_volume_terms": manga_volume_terms,
                     "manga_chapter_terms": manga_chapter_terms,
+                    "manga_series_name": ComicName if content_type == "manga" and chapter_number is not None else None,
+                    "manga_pack_term": manga_pack_term if searchmode != "rss" else None,
+                    "manga_single_volume": manga_single_volume,
                     "evaluator": evaluator,
                     "findit": findit,
                 }
@@ -810,6 +831,11 @@ def _search_init(
                 if prov_label and prov_label not in providers_tried:
                     providers_tried.append(prov_label)
                 for xx in altnames:
+                    if xx["ComicName"] == scarios["manga_pack_term"] and (
+                        tmp_cmloopit != cmloopit
+                        or not any(p.get("type") in ("torznab", "newznab") for p in current_prov.values())
+                    ):
+                        continue
                     if tmp_cmloopit != cmloopit and _numbered_manga_term(
                         xx["ComicName"], manga_volume_terms, manga_chapter_terms
                     ):
@@ -1127,6 +1153,9 @@ def NZB_SEARCH(
     smode=None,
     manga_volume_terms=None,
     manga_chapter_terms=None,
+    manga_series_name=None,
+    manga_pack_term=None,
+    manga_single_volume=False,
     evaluator=None,
 ):
     evaluator = evaluator or EvaluationSession()
@@ -1271,12 +1300,19 @@ def NZB_SEARCH(
     # real series name, because the term itself ("<series> v01") is a query
     # rather than a name and would fail every series comparison.
     manga_match_name = (manga_volume_terms or {}).get(ComicName)
+    manga_pack_pass = manga_pack_term is not None and ComicName == manga_pack_term
+    manga_numbered_query = manga_pack_pass or ComicName in (manga_chapter_terms or ())
 
     is_info = {
         "ComicName": ComicName,
         "manga_match_name": manga_match_name,
         "manga_names": tuple((manga_volume_terms or {}).values()),
         "Publisher": Publisher,
+        "manga_search": bool(manga_series_name),
+        "manga_creator": Publisher if manga_series_name else None,
+        "manga_chapter_volume_pass": manga_pack_pass,
+        "manga_single_volume": manga_single_volume and cmloopit == 0,
+        "manga_query_name": manga_series_name if manga_numbered_query else None,
         "nzbprov": nzbprov,
         "RSS": RSS,
         "UseFuzzy": UseFuzzy,
@@ -1327,10 +1363,8 @@ def NZB_SEARCH(
             # Search the volume name as-is, the way the TPB pass does.
             comsearch = comsrc
             mod_isssearch = ""
-        elif IssueNumber is not None and ComicName in (manga_chapter_terms or ()):
-            # Manga CHAPTER target. comsrc is already "<series> c002" or
-            # "<series> chapter 002"; padding passes would append the number
-            # again ("<series> c002 02"), which matches nothing.
+        elif IssueNumber is not None and manga_numbered_query:
+            # The chapter query or its companion volume query already has a number.
             comsearch = comsrc
             mod_isssearch = str(isssearch)
         elif IssueNumber is not None:
@@ -1670,7 +1704,19 @@ def NZB_SEARCH(
                         logger.fdebug("no errors on data retrieval...proceeding")
                         entries = verified_matches["entries"]
                         returned = len(entries)
-                        if cmloopit == 0 and not unfiltered_pass_active():
+                        if manga_pack_pass:
+                            from comicarr.app.search.packs import parse_pack_title, parse_single_volume_title
+
+                            entries = [
+                                entry
+                                for entry in entries
+                                if (
+                                    pack_info := parse_pack_title(entry.get("title"))
+                                    or parse_single_volume_title(entry.get("title"))
+                                )
+                                and pack_info["kind"] == "volume"
+                            ]
+                        elif cmloopit == 0 and not unfiltered_pass_active():
                             from comicarr.app.search.packs import pack_shaped
 
                             kept = [entry for entry in entries if pack_shaped(entry.get("title"))]
@@ -4147,6 +4193,9 @@ def search_the_matrix(scarios):
         allow_packs=scarios.get("allow_packs"),
         manga_volume_terms=scarios.get("manga_volume_terms"),
         manga_chapter_terms=scarios.get("manga_chapter_terms"),
+        manga_series_name=scarios.get("manga_series_name"),
+        manga_pack_term=scarios.get("manga_pack_term"),
+        manga_single_volume=scarios.get("manga_single_volume", False),
         evaluator=scarios.get("evaluator"),
     )
 
