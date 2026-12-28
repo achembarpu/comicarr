@@ -163,7 +163,7 @@ export default function AppSidebar() {
     // Story arcs and the shelf are tabs of the Library page.
     if (
       path === "/library" &&
-      /^\/(story-arcs|shelf)/.test(location.pathname)
+      /^\/(story-arcs|shelf|ebooks)/.test(location.pathname)
     ) {
       return true;
     }

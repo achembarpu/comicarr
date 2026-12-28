@@ -26,6 +26,7 @@ function isActive(pathname: string, path: string) {
   if (path === "/library") {
     return (
       pathname.startsWith("/library") ||
+      pathname.startsWith("/ebooks") ||
       pathname.startsWith("/series") ||
       pathname.startsWith("/story-arcs")
     );

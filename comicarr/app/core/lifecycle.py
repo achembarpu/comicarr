@@ -919,6 +919,15 @@ def start(ctx):
                 queue_schedule("nzb_queue", "start", ctx=ctx)
             ensure_sab_completed_reconcile()
 
+            from comicarr.app.ebooks.acquisition import tick as ebook_tick
+
+            _add_recurring_job(
+                func=ebook_tick,
+                id="ebook_acquisition",
+                trigger=IntervalTrigger(minutes=3, timezone="UTC"),
+                replace_existing=True,
+            )
+
             if runtime.current().config.POST_PROCESSING is True:
                 queue_schedule("pp_queue", "start", ctx=ctx)
             _add_inflight_recheck()

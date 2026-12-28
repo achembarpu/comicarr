@@ -352,7 +352,7 @@ def test_root_counts_groups_including_null_and_all_read_list_rows(opds):
     assert _entry_href(root, "Publishers (3)") == "/opds/publishers"
     assert _entry_href(root, "Story Arcs (2)") == "/opds/storyarcs"
     assert _entry_href(root, "Read List (2)") == "/opds/readlist"
-    assert sql.count == 3  # navigation counts, title totals, owned volumes
+    assert sql.count == 4  # navigation counts, title totals, owned volumes, ebooks
 
 
 def test_root_omits_empty_story_arc_and_read_list_sections(opds):
