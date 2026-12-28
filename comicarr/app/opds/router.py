@@ -29,6 +29,8 @@ from comicarr.app.core import db, logger, runtime
 from comicarr.app.core.context import AppContext, get_context
 from comicarr.app.core.security import require_opds_auth
 from comicarr.app.core.tables import annuals, comics, issues, manga_volumes, readlist, snatched, storyarcs
+from comicarr.app.ebooks import epub
+from comicarr.app.ebooks import service as ebook_service
 from comicarr.app.imports.scanutil import COMIC_EXTENSIONS
 from comicarr.app.manga.volumes import COVERING
 from comicarr.app.metadata import service as metadata_service
@@ -132,6 +134,7 @@ def _file_media_type(extension):
         ".cbz": "application/x-cbz",
         ".zip": "application/x-cbz",
         ".pdf": "application/pdf",
+        ".epub": epub.MIME,
     }.get(extension, "application/octet-stream")
 
 
@@ -195,6 +198,8 @@ def _feed_xml(feed):
         "  <id>%s</id>" % escape(str(feed.get("id", ""))),
         "  <updated>%s</updated>" % escape(str(feed.get("updated", ""))),
     ]
+    if feed.get("author"):
+        lines.append("  <author><name>%s</name></author>" % escape(str(feed["author"])))
     for link in feed.get("links", []):
         lines.append(
             "  "
@@ -324,6 +329,17 @@ def opds_root(request: Request, ctx: AppContext = Depends(get_context)):
             "rel": "subsection",
         }
     )
+
+    if ebook_service.settings()["root"]:
+        entries.append(
+            {
+                "title": "Ebooks",
+                "id": "urn:comicarr:ebooks",
+                "updated": ebook_service.now(),
+                "href": _opds_url("ebooks"),
+                "kind": "acquisition",
+            }
+        )
 
     if counts["publishers"] > 0:
         entries.append(
@@ -1362,3 +1378,94 @@ def _resolve_issue_file(issue_id):
 
     file_path = os.path.join(comic["ComicLocation"], issue["Location"])
     return file_path, os.path.basename(issue["Location"]), issue["IssueID"]
+
+
+@router.get("/ebooks", dependencies=[Depends(require_opds_auth)])
+def opds_ebooks(index: int = Query(0, ge=0, le=2_147_483_647), q: str = Query("", max_length=250)):
+    page_size = min(50, max(1, _page_size()))
+    books, has_next = ebook_service.catalog_page(index, page_size, q)
+    links = [
+        _start_link(_opds_root()),
+        _self_link(_opds_url("ebooks", index=index or None, q=q or None)),
+        {
+            "href": _opds_url("ebooks", "search.xml"),
+            "rel": "search",
+            "type": "application/opensearchdescription+xml",
+            "title": "Search ebooks",
+        },
+    ]
+    if has_next:
+        links.append(_next_link(_opds_url("ebooks", index=index + page_size, q=q or None)))
+    if index >= page_size:
+        links.append(_prev_link(_opds_url("ebooks", index=(index - page_size) or None, q=q or None)))
+    media = OPDS_MEDIA + "; kind=acquisition"
+    for link in links[1:]:
+        if link["rel"] != "search":
+            link["type"] = media
+    entries = [
+        {
+            "title": book["title"],
+            "id": "urn:comicarr:ebook:" + book["id"],
+            "updated": book["imported_at"],
+            "author": ", ".join(book["authors"]),
+            "content": book.get("description"),
+            "image": _opds_url("ebooks", book["id"] + ".jpg") if book["cover_id"] else None,
+            "thumbnail": _opds_url("ebooks", book["id"] + ".jpg") if book["cover_id"] else None,
+            "href": _opds_url("ebooks", book["id"] + ".epub"),
+            "rel": "file",
+            "kind": "acquisition",
+        }
+        for book in books
+    ]
+    if not entries and (has_next or index >= page_size):
+        # XPoint needs a selectable entry even when a window contains only missing files.
+        target = index + page_size if has_next else (index - page_size) or None
+        entries.append(
+            {
+                "title": "More ebooks" if has_next else "Previous ebooks",
+                "id": f"urn:comicarr:ebooks:page:{target or 0}",
+                "updated": ebook_service.now(),
+                "href": _opds_url("ebooks", index=target, q=q or None),
+                "kind": "acquisition",
+            }
+        )
+    feed = {
+        "title": "Ebooks",
+        "id": "urn:comicarr:ebooks",
+        "updated": ebook_service.now(),
+        "author": "Comicarr",
+        "links": links,
+        "entries": entries,
+    }
+    return Response(content=_feed_xml(feed), media_type=media)
+
+
+@router.get("/ebooks/search.xml", dependencies=[Depends(require_opds_auth)])
+def opds_ebook_search_description():
+    template = quoteattr(_opds_url("ebooks") + "?q={searchTerms}")
+    return Response(
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">'
+        "<ShortName>Comicarr Ebooks</ShortName><Description>Search the ebook library</Description>"
+        f'<Url type="application/atom+xml; profile=opds-catalog; kind=acquisition" template={template}/>'
+        "</OpenSearchDescription>",
+        media_type="application/opensearchdescription+xml",
+    )
+
+
+@router.get("/ebooks/{book_id}.jpg", dependencies=[Depends(require_opds_auth)])
+def opds_ebook_cover(book_id: str):
+    book = ebook_service.get_book(book_id)
+    row = ebook_service.cover(book_id) if book and ebook_service.library_file(book) else None
+    if row is None:
+        raise HTTPException(404, "The ebook cover is unavailable.")
+    return Response(row["jpeg"], media_type="image/jpeg")
+
+
+@router.api_route("/ebooks/{book_id}.epub", methods=["GET", "HEAD"], dependencies=[Depends(require_opds_auth)])
+def opds_ebook_file(book_id: str):
+    book = ebook_service.get_book(book_id)
+    path = ebook_service.library_file(book) if book else None
+    if path is None:
+        raise HTTPException(404, "The EPUB is unavailable.")
+    return FileResponse(path, media_type=epub.MIME, filename=ebook_service.attachment_name(book))

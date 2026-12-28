@@ -211,7 +211,7 @@ def entries_from_response(content, protocol=TORRENT) -> list:
             links=[feedparser.FeedParserDict(rel="enclosure", length=str(size), href=link)],
             indexer=_text(result.get("indexer")),
         )
-        for key in ("seeders", "leechers", "grabs", "files"):
+        for key in ("seeders", "leechers", "grabs", "files", "infoHash", "magnetUrl"):
             if result.get(key) is not None:
                 entry[key] = result[key]
         entries.append(entry)
