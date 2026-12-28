@@ -319,7 +319,7 @@ export function useSetMangaVolumeEnd(): UseMutationResult<
         { last_chapter: lastChapter },
       ),
     onSuccess: (_, { comicId }) => {
-      queryClient.invalidateQueries({ queryKey: ["series", comicId] });
+      invalidateSeriesAcquisitionQueries(queryClient, comicId);
     },
   });
 }
