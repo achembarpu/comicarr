@@ -69,7 +69,7 @@ _PAT_V_C = re.compile(
 
 _PAT_CHAPTER_LABEL = re.compile(
     r"^(?P<series>.+?)\s*"
-    r"-\s*[Cc]hapter\s+(?P<chapter>\d+(?:\.\d+)?)"
+    r"(?:-\s*|\s+)[Cc]h(?:apter)?\.?\s*(?P<chapter>\d+(?:\.\d+)?)"
     r"\s*$",
 )
 
@@ -82,8 +82,9 @@ _PAT_CHAPTER_PREFIX = re.compile(
 
 _PAT_VOLUME_ONLY = re.compile(
     r"^(?P<series>.+?)\s+"
-    r"[Vv](?P<volume>\d+)"
+    r"v(?P<volume>\d+(?:\.\d+)?)"
     r"\s*$",
+    re.IGNORECASE,
 )
 
 _PAT_BARE_NUMBER = re.compile(
@@ -350,7 +351,9 @@ def _build_result(match):
     chapter = _to_chapter_number(chapter_raw)
 
     volume_raw = groups.get("volume")
-    volume = int(volume_raw) if volume_raw is not None else None
+    volume = _to_chapter_number(volume_raw)
+    if volume is not None and volume.is_integer():
+        volume = int(volume)
 
     group = groups.get("group")
     if group:

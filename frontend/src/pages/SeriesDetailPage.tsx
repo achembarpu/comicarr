@@ -488,7 +488,7 @@ export default function SeriesDetailPage() {
     summary?.wantedMissing ?? allIssues.filter(isIssueWanted).length;
   const notWanted =
     summary?.notWanted ?? allIssues.filter(isIssueNotWanted).length;
-  const reviewableMissing = summary?.eligible ?? wanted;
+
   const inFlight =
     summary?.inFlight ?? allIssues.filter(isIssueInFlight).length;
   const annualCount =
@@ -770,6 +770,14 @@ export default function SeriesDetailPage() {
       ? t`Ended`
       : t`Continuing`;
 
+  const undatedMangaWanted = isManga
+    ? allIssues.filter(
+        (issue) =>
+          issue.eligibilityReason === "missing_date" &&
+          issue.rawAcquisitionIntent === "wanted",
+      ).length
+    : 0;
+  const reviewableMissing = (summary?.eligible ?? wanted) + undatedMangaWanted;
   const startMissingReview = (unfiltered: boolean) => {
     if (!comicId) return;
     void startReview(
