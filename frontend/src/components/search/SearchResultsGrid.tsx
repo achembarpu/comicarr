@@ -1,3 +1,4 @@
+import AddEbook from "@/components/ebooks/AddEbook";
 import { ph, t } from "@lingui/core/macro";
 import { useState } from "react";
 import { ExternalLink, ImageOff } from "lucide-react";
@@ -16,7 +17,7 @@ import type { SearchResult, ContentType } from "@/types";
 
 interface SearchResultsGridProps {
   results: SearchResult[];
-  contentType: ContentType;
+  contentType: ContentType | "ebook";
 }
 
 export default function SearchResultsGrid({
@@ -41,7 +42,7 @@ function SearchResultCard({
   contentType,
 }: {
   comic: SearchResult;
-  contentType: ContentType;
+  contentType: ContentType | "ebook";
 }) {
   // Try the large cover first, then the list thumbnail, then the placeholder.
   const coverCandidates = [
@@ -51,7 +52,8 @@ function SearchResultCard({
   const sourceLabel = SOURCE_LABELS[comic.metadata_source ?? ""] ?? null;
   const issues = knownCount(comic.issues ?? comic.count_of_issues);
   const publisher =
-    comic.publisher && comic.publisher !== "Unknown" ? comic.publisher : null;
+    comic.ebook?.authors.join(", ") ??
+    (comic.publisher && comic.publisher !== "Unknown" ? comic.publisher : null);
   const meta = [
     knownYear(comic.comicyear),
     issues !== null
@@ -130,11 +132,21 @@ function SearchResultCard({
             </p>
           )}
         </div>
-        <SearchAddButton
-          comic={comic}
-          contentType={contentType}
-          className="w-full"
-        />
+        {contentType === "ebook" ? (
+          comic.ebook && (
+            <AddEbook
+              key={comic.id + (comic.ebook.edition?.id ?? "")}
+              work={comic.ebook}
+              className="w-full"
+            />
+          )
+        ) : (
+          <SearchAddButton
+            comic={comic}
+            contentType={contentType}
+            className="w-full"
+          />
+        )}
       </div>
     </div>
   );

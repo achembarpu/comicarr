@@ -26,6 +26,9 @@ const LoginPage = () => (
 const DashboardPage = () => (
   <RouteLoader load={() => import("@/pages/DashboardPage")} />
 );
+const EbookDetailPage = () => (
+  <RouteLoader load={() => import("@/pages/EbookDetailPage")} />
+);
 const EbooksPage = () => (
   <RouteLoader load={() => import("@/pages/EbooksPage")} />
 );
@@ -152,6 +155,12 @@ function AppContent() {
                     <Routes>
                       <Route path="/" element={<DashboardPage />} />
                       <Route path="/library" element={<SeriesListPage />} />
+                      <Route
+                        path="/ebooks/:bookId"
+                        element={<EbookDetailPage />}
+                      />
+                      <Route path="/wanted/ebooks" element={<EbooksPage />} />
+                      <Route path="/import/ebooks" element={<EbooksPage />} />
                       <Route path="/ebooks" element={<EbooksPage />} />
                       <Route
                         path="/library/:comicId/issue/:issueId"

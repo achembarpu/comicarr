@@ -1,3 +1,6 @@
+import { Routes, Route } from "react-router-dom";
+import SearchPage from "@/pages/SearchPage";
+import EbookDetailPage from "@/pages/EbookDetailPage";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
@@ -6,6 +9,18 @@ import { server } from "../mocks/server";
 import { render, screen, waitFor } from "../test-utils";
 
 vi.mock("@/components/series/LibraryTabs", () => ({ default: () => null }));
+
+function renderLibrary() {
+  render(
+    <Routes>
+      <Route path="/ebooks" element={<EbooksPage />} />
+      <Route path="/import/ebooks" element={<EbooksPage />} />
+      <Route path="/ebooks/:bookId" element={<EbookDetailPage />} />
+      <Route path="/search" element={<SearchPage />} />
+    </Routes>,
+    { route: "/ebooks", useMemoryRouter: true },
+  );
+}
 
 it("requests an ISBN edition, turns monitoring off, and imports an EPUB", async () => {
   const edition = {
@@ -35,6 +50,8 @@ it("requests an ISBN edition, turns monitoring off, and imports an EPUB", async 
     http.get("/api/ebooks", () =>
       HttpResponse.json({ items: requested ? [book] : [], next_offset: null }),
     ),
+    http.get("/api/ebooks/editions/:id", () => HttpResponse.json([edition])),
+    http.get("/api/ebooks/" + book.id, () => HttpResponse.json(book)),
     http.get("/api/ebooks/search", ({ request }) => {
       expect(new URL(request.url).searchParams.get("q")).toBe(edition.isbn);
       return HttpResponse.json([work]);
@@ -61,26 +78,31 @@ it("requests an ISBN edition, turns monitoring off, and imports an EPUB", async 
   );
 
   const user = userEvent.setup();
-  render(<EbooksPage />, { route: "/ebooks", useMemoryRouter: true });
-  await user.click(screen.getByRole("button", { name: "Find ebooks" }));
+  renderLibrary();
+  await user.click(screen.getByRole("link", { name: "Add ebook" }));
   await user.type(
-    screen.getByRole("searchbox", { name: "Title, author or ISBN" }),
+    screen.getByRole("textbox", { name: "Search ebooks" }),
     edition.isbn,
   );
-  await user.click(screen.getByRole("button", { name: "Search Open Library" }));
+  await user.click(screen.getByRole("button", { name: "Search" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Add Glass Compass" }),
+  );
   await user.click(
     await screen.findByRole("button", { name: "Request ebook" }),
   );
-  expect(await screen.findByText("In your library")).toBeTruthy();
+  expect(await screen.findByText("In library")).toBeTruthy();
   expect(requests).toEqual([{ id: work.id, edition_id: edition.id }]);
-  await user.click(screen.getByRole("button", { name: "My ebooks" }));
-  await user.click(await screen.findByRole("button", { name: "Manage" }));
-  await user.click(screen.getByRole("checkbox", { name: "Monitor" }));
+  await user.click(
+    await screen.findByRole("link", { name: "Open Glass Compass" }),
+  );
+  await user.click(await screen.findByRole("checkbox", { name: "Monitor" }));
   await waitFor(() =>
     expect(
-      screen.getByRole<HTMLInputElement>("checkbox", { name: "Monitor" })
-        .checked,
-    ).toBe(false),
+      screen
+        .getByRole("checkbox", { name: "Monitor" })
+        .getAttribute("aria-checked"),
+    ).toBe("false"),
   );
   await user.upload(
     screen.getByLabelText("Import an EPUB"),
@@ -123,8 +145,8 @@ it("reviews uploaded EPUBs then imports explicitly selected files", async () => 
     }),
   );
   const user = userEvent.setup();
-  render(<EbooksPage />, { route: "/ebooks", useMemoryRouter: true });
-  await user.click(screen.getByRole("button", { name: "Import EPUB files" }));
+  renderLibrary();
+  await user.click(screen.getByRole("link", { name: "Import EPUB files" }));
   await user.upload(
     screen.getByLabelText("Choose up to 12 EPUB files to review"),
     new File(["synthetic"], "fixture.epub", { type: "application/epub+zip" }),
@@ -153,6 +175,7 @@ it("edits a book’s catalogue metadata and confirms recovery-copy removal", asy
     http.get("/api/ebooks", () =>
       HttpResponse.json({ items: removed ? [] : [book], next_offset: null }),
     ),
+    http.get("/api/ebooks/" + book.id, () => HttpResponse.json(book)),
     http.put("/api/ebooks/:id/metadata", async ({ request }) => {
       const changes = (await request.json()) as {
         title: string;
@@ -171,9 +194,11 @@ it("edits a book’s catalogue metadata and confirms recovery-copy removal", asy
     }),
   );
   const user = userEvent.setup();
-  render(<EbooksPage />, { route: "/ebooks", useMemoryRouter: true });
-  await user.click(await screen.findByRole("button", { name: "Manage" }));
-  await user.click(screen.getByRole("button", { name: "Edit metadata" }));
+  renderLibrary();
+  await user.click(await screen.findByRole("link", { name: "Glass Compass" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Edit metadata" }),
+  );
   const title = screen.getByRole("textbox", { name: "Title", exact: true });
   await user.clear(title);
   await user.type(title, "Revised compass");
@@ -190,4 +215,96 @@ it("edits a book’s catalogue metadata and confirms recovery-copy removal", asy
   if (!button) throw new Error("Missing remove confirmation");
   await user.click(button);
   expect(await screen.findByText("Ebook removed")).toBeTruthy();
+});
+
+it("filters and pages the library, then keeps the active filter in grid view", async () => {
+  const requests: URLSearchParams[] = [];
+  server.use(
+    http.get("/api/ebooks", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      requests.push(params);
+      const offset = Number(params.get("offset"));
+      return HttpResponse.json({
+        total: 22,
+        items: [
+          {
+            id: "OL1W",
+            title: "Book " + offset,
+            authors: ["Ada"],
+            monitored: true,
+          },
+        ],
+        next_offset: offset ? null : 20,
+      });
+    }),
+  );
+  const user = userEvent.setup();
+  renderLibrary();
+  await user.type(
+    screen.getByRole("searchbox", { name: "Filter ebooks" }),
+    "all",
+  );
+  await waitFor(() => expect(requests.at(-1)?.get("q")).toBe("all"));
+  await user.click(await screen.findByRole("button", { name: "Next page" }));
+  expect(await screen.findByText("Book 20")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Grid view" }));
+  expect(await screen.findByRole("heading", { name: "Book 0" })).toBeTruthy();
+  expect(requests.at(-1)?.get("limit")).toBe("24");
+  expect(requests.at(-1)?.get("q")).toBe("all");
+  localStorage.removeItem("comicarr-library-view");
+});
+
+it("switches the main search to ebooks and opens an existing book in either view", async () => {
+  server.use(
+    http.get("/api/ebooks/search", ({ request }) => {
+      expect(new URL(request.url).searchParams.get("q")).toBe("Compass");
+      return HttpResponse.json([
+        { id: "OL1W", title: "Compass", authors: ["Ada"], in_library: true },
+      ]);
+    }),
+  );
+  const user = userEvent.setup();
+  render(<SearchPage />, { route: "/search?q=Compass", useMemoryRouter: true });
+  await user.click(screen.getByRole("button", { name: "Ebooks" }));
+  expect(
+    (await screen.findByRole("link", { name: "Open Compass" })).getAttribute(
+      "href",
+    ),
+  ).toBe("/ebooks/OL1W");
+  await user.click(screen.getByRole("button", { name: "Grid view" }));
+  expect(screen.getByRole("link", { name: "Open" }).getAttribute("href")).toBe(
+    "/ebooks/OL1W",
+  );
+  localStorage.removeItem("comicarr-search-view");
+});
+
+it("pauses only the selected books and clears the selection after refresh", async () => {
+  const items = ["One", "Two", "Three"].map((title, i) => ({
+    id: "OL" + i + "W",
+    title,
+    authors: [],
+    monitored: true,
+  }));
+  const changed: string[] = [];
+  server.use(
+    http.get("/api/ebooks", () =>
+      HttpResponse.json({ total: items.length, items, next_offset: null }),
+    ),
+    http.patch("/api/ebooks/:id", async ({ params, request }) => {
+      expect(await request.json()).toEqual({ monitored: false });
+      const book = items.find((item) => item.id === params.id)!;
+      changed.push(book.title);
+      book.monitored = false;
+      return HttpResponse.json(book);
+    }),
+  );
+  const user = userEvent.setup();
+  renderLibrary();
+  await user.click(await screen.findByRole("checkbox", { name: "Select One" }));
+  await user.click(screen.getByRole("checkbox", { name: "Select Three" }));
+  await user.click(screen.getByRole("button", { name: "Pause" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Pause" })).toBeNull(),
+  );
+  expect(changed).toEqual(["One", "Three"]);
 });

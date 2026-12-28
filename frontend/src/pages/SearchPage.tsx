@@ -1,3 +1,6 @@
+import { useEbookSearch } from "@/hooks/useEbooks";
+import { LocalEbookRequest } from "@/components/ebooks/BookManagement";
+import { Input } from "@/components/ui/input";
 import { ph, plural, t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { useState, useRef } from "react";
@@ -51,27 +54,28 @@ interface SortOption {
   label: string;
 }
 
-const COMIC_SORT_OPTIONS = (): SortOption[] => [
+const COMMON_SORT_OPTIONS = (): SortOption[] => [
   { value: "relevance", label: t`Relevance` },
   { value: "year_desc", label: t`Year (Newest)` },
   { value: "year_asc", label: t`Year (Oldest)` },
   { value: "name_asc", label: t`Name (A-Z)` },
   { value: "name_desc", label: t`Name (Z-A)` },
+];
+const COMIC_SORT_OPTIONS = (): SortOption[] => [
+  ...COMMON_SORT_OPTIONS(),
   { value: "issues_desc", label: t`Most Issues` },
   { value: "issues_asc", label: t`Fewest Issues` },
 ];
 
 const MANGA_SORT_OPTIONS = (): SortOption[] => [
-  { value: "relevance", label: t`Relevance` },
-  { value: "year_desc", label: t`Year (Newest)` },
-  { value: "year_asc", label: t`Year (Oldest)` },
-  { value: "name_asc", label: t`Name (A-Z)` },
-  { value: "name_desc", label: t`Name (Z-A)` },
+  ...COMMON_SORT_OPTIONS(),
   { value: "follows", label: t`Most Followed` },
   { value: "latest", label: t`Latest Upload` },
 ];
 
-const SORT_OPTIONS: Record<ContentType, SortOption[]> = {
+type SearchMode = ContentType | "ebook";
+const SORT_OPTIONS: Record<SearchMode, SortOption[]> = {
+  ebook: COMMON_SORT_OPTIONS(),
   comic: COMIC_SORT_OPTIONS(),
   manga: MANGA_SORT_OPTIONS(),
 };
@@ -114,10 +118,16 @@ export default function SearchPage() {
   const isGridView = view === "grid";
 
   const rawType = searchParams.get("type");
-  const urlType: ContentType | null =
-    rawType === "manga" ? "manga" : rawType === "comic" ? "comic" : null;
+  const urlType: SearchMode | null =
+    rawType === "ebook"
+      ? "ebook"
+      : rawType === "manga"
+        ? "manga"
+        : rawType === "comic"
+          ? "comic"
+          : null;
   // Falling back early flipped a reloaded ?type=manga page to Comics (#1497).
-  const searchMode: ContentType = urlType
+  const searchMode: SearchMode = urlType
     ? !isLoaded
       ? urlType
       : urlType === "manga" && !mangaEnabled
@@ -130,6 +140,16 @@ export default function SearchPage() {
       : "manga";
 
   const [searchQuery, setSearchQuery] = useState(urlQuery);
+  const isEbook = searchMode === "ebook";
+  const urlAuthor = searchParams.get("author") ?? "";
+  const [author, setAuthor] = useState(urlAuthor);
+  const [previous, setPrevious] = useState({ urlQuery, urlAuthor });
+  if (previous.urlQuery !== urlQuery || previous.urlAuthor !== urlAuthor) {
+    setPrevious({ urlQuery, urlAuthor });
+    setSearchQuery(urlQuery);
+    setAuthor(urlAuthor);
+  }
+  const minLength = isEbook ? 1 : 3;
   const resultsRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -148,7 +168,18 @@ export default function SearchPage() {
     mangaApiSort,
     urlSize,
   );
-  const activeSearch = searchMode === "manga" ? mangaSearch : comicSearch;
+  const ebookSearch = useEbookSearch(
+    isEbook ? urlQuery : "",
+    urlAuthor,
+    urlSort,
+    urlPage,
+    urlSize,
+  );
+  const activeSearch = isEbook
+    ? ebookSearch
+    : searchMode === "manga"
+      ? mangaSearch
+      : comicSearch;
   const { data, isLoading, error } = activeSearch;
   const searchResults = data?.results || [];
   const pagination = data?.pagination;
@@ -156,9 +187,10 @@ export default function SearchPage() {
 
   const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (searchQuery.trim().length > 2) {
+    if (searchQuery.trim().length >= minLength) {
       setSearchParams({
         q: searchQuery.trim(),
+        ...(isEbook && author.trim() ? { author: author.trim() } : {}),
         page: "1",
         sort: urlSort,
         size: String(urlSize),
@@ -168,7 +200,7 @@ export default function SearchPage() {
     }
   };
 
-  const handleSearchModeChange = (newMode: ContentType) => {
+  const handleSearchModeChange = (newMode: SearchMode) => {
     const validSorts = SORT_OPTIONS[newMode].map((o) => o.value);
     const newSort = validSorts.includes(urlSort) ? urlSort : "relevance";
     const params: Record<string, string> = {
@@ -178,6 +210,7 @@ export default function SearchPage() {
       page: "1",
       view,
     };
+    if (newMode === searchMode) return;
     if (urlQuery) params.q = urlQuery;
     setSearchParams(params);
   };
@@ -225,11 +258,15 @@ export default function SearchPage() {
   const endIndex =
     pagination && hasRows ? pagination.offset + (pagination.returned ?? 0) : 0;
 
-  const showBothTabs = comicsEnabled && mangaEnabled;
+  const modes: SearchMode[] = [];
+  if (comicsEnabled) modes.push("comic");
+  if (mangaEnabled) modes.push("manga");
+  modes.push("ebook");
 
   const resultCount = pagination?.total ?? 0;
-  const providerNote =
-    searchMode === "manga"
+  const providerNote = isEbook
+    ? t`Searched Open Library`
+    : searchMode === "manga"
       ? t`Searched MangaDex`
       : searchResults.some((result) => result.metadata_source === "gcd")
         ? t`Searched Grand Comics Database`
@@ -241,21 +278,24 @@ export default function SearchPage() {
 
   return (
     <PageShell scroll="own" className="overflow-hidden">
-      <div data-testid="page-header" className="shrink-0 px-8 pt-5">
+      <div data-testid="page-header" className="shrink-0 px-4 md:px-8 pt-5">
         <nav
           aria-label={t`Breadcrumb`}
           className="mb-5 flex items-center gap-2 text-[13px] text-foreground-2"
         >
-          <Link to="/library" className="hover:text-foreground">
+          <Link
+            to={isEbook ? "/ebooks" : "/library"}
+            className="hover:text-foreground"
+          >
             <Trans>Library</Trans>
           </Link>
           <span className="text-muted-foreground">/</span>
           <span className="text-foreground">
-            <Trans>Add a series</Trans>
+            {isEbook ? t`Add an ebook` : t`Add a series`}
           </span>
         </nav>
         <h1 className="text-2xl font-semibold leading-tight tracking-tight">
-          <Trans>Add a series</Trans>
+          {isEbook ? t`Add an ebook` : t`Add a series`}
         </h1>
         <p data-testid="page-header-meta" role="status" className="sr-only">
           {urlQuery
@@ -265,29 +305,36 @@ export default function SearchPage() {
                   one: `# result for "${urlQuery}"`,
                   other: `# results for "${urlQuery}"`,
                 })
-            : t`find comics and manga to add`}
+            : t`find comics, manga and ebooks to add`}
         </p>
 
         <form onSubmit={handleSearch} className="mt-5">
-          <label className="flex h-10 items-center gap-3 rounded-lg border border-border-strong bg-surface-1 px-3.5 transition-[border-color,box-shadow] focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/25">
+          <div className="flex h-10 items-center gap-3 rounded-lg border border-border-strong bg-surface-1 px-3.5 transition-[border-color,box-shadow] focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/25">
             <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
             <input
               ref={inputRef}
               autoFocus={!urlQuery}
+              maxLength={isEbook ? 250 : undefined}
               aria-label={
-                searchMode === "manga" ? t`Search manga` : t`Search comics`
+                isEbook
+                  ? t`Search ebooks`
+                  : searchMode === "manga"
+                    ? t`Search manga`
+                    : t`Search comics`
               }
               placeholder={
-                searchMode === "manga"
-                  ? t`Search manga by title, or paste a ComicVine or MangaDex link`
-                  : t`Search comics by title, or paste a ComicVine or MangaDex link`
+                isEbook
+                  ? t`Title, author or ISBN`
+                  : searchMode === "manga"
+                    ? t`Search manga by title, or paste a ComicVine or MangaDex link`
+                    : t`Search comics by title, or paste a ComicVine or MangaDex link`
               }
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="min-w-0 flex-1 bg-transparent text-[15px] text-foreground outline-none placeholder:text-muted-foreground"
             />
             {urlQuery && !isLoading && pagination && (
-              <span className="mono-meta shrink-0">
+              <span className="mono-meta hidden sm:inline shrink-0">
                 <Trans>{resultCount} results</Trans>
               </span>
             )}
@@ -295,26 +342,38 @@ export default function SearchPage() {
               type="submit"
               size="sm"
               variant="outline"
-              disabled={searchQuery.trim().length < 3}
+              disabled={searchQuery.trim().length < minLength}
               title={
-                searchQuery.trim().length < 3
-                  ? t`Type at least 3 characters`
+                searchQuery.trim().length < minLength
+                  ? isEbook
+                    ? t`Enter a title, author or ISBN`
+                    : t`Type at least 3 characters`
                   : undefined
               }
             >
               <Trans>Search</Trans>
             </Button>
-          </label>
+          </div>
+          {isEbook && (
+            <Input
+              className="mt-2 h-8 max-w-xs"
+              maxLength={250}
+              aria-label={t`Filter by author`}
+              placeholder={t`Filter by author`}
+              value={author}
+              onChange={(event) => setAuthor(event.target.value)}
+            />
+          )}
         </form>
 
         <div className="flex flex-wrap items-center gap-3 border-b border-border-subtle py-4">
-          {showBothTabs && (
+          {modes.length > 1 && (
             <div
               role="group"
               aria-label={t`Content kind`}
               className={SEGMENTED_GROUP}
             >
-              {(["comic", "manga"] as const).map((mode) => (
+              {modes.map((mode) => (
                 <button
                   key={mode}
                   type="button"
@@ -322,7 +381,11 @@ export default function SearchPage() {
                   onClick={() => handleSearchModeChange(mode)}
                   className={SEGMENTED_ITEM}
                 >
-                  {mode === "manga" ? t`Manga` : t`Comics`}
+                  {mode === "ebook"
+                    ? t`Ebooks`
+                    : mode === "manga"
+                      ? t`Manga`
+                      : t`Comics`}
                   {searchMode === mode && urlQuery && pagination && (
                     <span className="mono-meta">{resultCount}</span>
                   )}
@@ -453,7 +516,7 @@ export default function SearchPage() {
           />
         )}
 
-        {!isLoading && !error && searchResults.length > 0 && (
+        {!isEbook && !isLoading && !error && searchResults.length > 0 && (
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-8 py-6 text-[13px] text-muted-foreground">
             <Trans>
               Not finding it? Search by ComicVine or MangaDex ID, or paste a
@@ -480,12 +543,23 @@ export default function SearchPage() {
               icon={SearchIcon}
               eyebrow={t`SEARCH · READY`}
               title={
-                searchMode === "manga"
-                  ? t`Find manga to add`
-                  : t`Find comics to add`
+                isEbook
+                  ? t`Find ebooks to add`
+                  : searchMode === "manga"
+                    ? t`Find manga to add`
+                    : t`Find comics to add`
               }
-              description={t`Type at least 3 characters to search across your configured providers.`}
+              description={
+                isEbook
+                  ? t`Search Open Library by title, author or ISBN.`
+                  : t`Type at least 3 characters to search across your configured providers.`
+              }
             />
+          </div>
+        )}
+        {isEbook && (
+          <div className="px-8 py-4">
+            <LocalEbookRequest />
           </div>
         )}
       </div>

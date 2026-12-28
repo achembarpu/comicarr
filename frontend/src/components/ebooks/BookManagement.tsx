@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogClose,
@@ -18,24 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { apiRequest } from "@/lib/api";
 
-export interface EditableEbook {
-  id: string;
-  title: string;
-  authors: string[];
-  available: boolean;
-  has_cover?: boolean;
-  has_custom_cover?: boolean;
-  language?: string | null;
-  description?: string | null;
-  identifiers?: string[];
-  edition: {
-    title: string;
-    isbn: string | null;
-    publisher: string | null;
-    published: string | null;
-  } | null;
-}
-
+import type { EditableEbook } from "@/types/ebooks";
 function useLibraryRefresh() {
   const cache = useQueryClient();
   return () =>
@@ -48,7 +31,9 @@ function useLibraryRefresh() {
 export default function BookManagement({
   book,
   disabled,
+  onRemoved,
 }: {
+  onRemoved: () => void;
   book: EditableEbook;
   disabled: boolean;
 }) {
@@ -73,6 +58,7 @@ export default function BookManagement({
     mutationFn: () => apiRequest<{ archive: string | null }>("DELETE", url),
     onSuccess: async (result) => {
       setRemoving(false);
+      onRemoved();
       await refresh();
       const archive = result.archive;
       addToast({
@@ -96,9 +82,30 @@ export default function BookManagement({
         >
           <Trans>Edit metadata</Trans>
         </Button>
+        <label
+          className={buttonVariants({
+            variant: "outline",
+            size: "sm",
+            className:
+              "cursor-pointer focus-within:ring-2 focus-within:ring-ring",
+          })}
+        >
+          <Trans>Replace cover</Trans>
+          <input
+            className="sr-only"
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            disabled={cover.isPending}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) cover.mutate(file);
+            }}
+          />
+        </label>
         <Button
           size="sm"
-          variant="outline"
+          variant="ghost"
           disabled={disabled || remove.isPending}
           onClick={() => setRemoving(true)}
         >
@@ -113,19 +120,6 @@ export default function BookManagement({
       {editing && (
         <MetadataForm book={book} onSaved={() => setEditing(false)} />
       )}
-      <label className="block space-y-1 text-sm">
-        <Trans>Replace cover</Trans>
-        <Input
-          type="file"
-          accept="image/jpeg,image/png,image/webp,image/gif"
-          disabled={cover.isPending}
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            event.target.value = "";
-            if (file) cover.mutate(file);
-          }}
-        />
-      </label>
       {(book.has_custom_cover || (book.available && !book.has_cover)) && (
         <Button
           size="sm"

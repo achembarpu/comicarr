@@ -591,6 +591,14 @@ def test_paged_library_and_catalog_bound_reads(isolated, monkeypatch):
         assert page["next_offset"] == 2 and len(queries) == 2
     finally:
         event.remove(engine, "before_cursor_execute", count)
+    assert page["total"] == 3
+    assert isolated.api.get("/api/ebooks/OL1W").json() == page["items"][0]
+    assert isolated.api.patch("/api/ebooks/OL1W", json={"monitored": False}).is_success
+    assert isolated.api.get("/api/ebooks?monitored=false").json()["total"] == 1
+    assert isolated.api.get("/api/ebooks?downloading=true").json()["total"] == 0
+    assert isolated.api.get("/api/ebooks?offset=20").json()["total"] == 3
+    service.change("OL3W", authors='["Zebra"]')
+    assert isolated.api.get("/api/ebooks?sort=authors&desc=true&limit=1").json()["items"][0]["id"] == "OL3W"
     first = isolated.reader.get("/opds/ebooks", auth=CREDENTIALS)
     next_href = ElementTree.fromstring(first.content).find(f"{ATOM}link[@rel='next']").get("href")
     second = isolated.reader.get(next_href, auth=CREDENTIALS)

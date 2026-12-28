@@ -12,7 +12,7 @@
 
 import re
 from contextlib import contextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 
 import requests
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
@@ -133,8 +133,27 @@ def library(
     q: Annotated[str, Query(max_length=250)] = "",
     wanted: bool = False,
     available: bool = False,
+    monitored: bool | None = None,
+    downloading: bool = False,
+    sort: Literal["title", "authors"] = "title",
+    desc: bool = False,
 ):
-    return service.library_page(offset, limit, query=q, wanted=wanted, available=available)
+    return service.library_page(
+        offset,
+        limit,
+        query=q,
+        wanted=wanted,
+        available=available,
+        monitored=monitored,
+        downloading=downloading,
+        sort=sort,
+        desc=desc,
+    )
+
+
+@router.get("/{book_id}")
+def book_detail(book_id: str):
+    return service.detail(_book(book_id))
 
 
 @router.post("", status_code=201)

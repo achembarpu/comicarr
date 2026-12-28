@@ -22,7 +22,7 @@ from pathlib import Path
 from threading import Lock
 from uuid import uuid4
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 
 from comicarr.app.common import publication
 from comicarr.app.common.library_roots import configured_library_roots
@@ -163,8 +163,32 @@ def _library_query(offset, limit, query="", wanted=False, imported=False):
     return stmt
 
 
-def library_page(offset, limit, *, query="", wanted=False, available=False):
-    records = _library_query(offset, limit + 1, query, wanted, available).subquery()
+def library_page(
+    offset,
+    limit,
+    *,
+    query="",
+    wanted=False,
+    available=False,
+    monitored=None,
+    downloading=False,
+    sort="title",
+    desc=False,
+):
+    stmt = _library_query(offset, limit + 1, query, wanted, available)
+    if monitored is not None:
+        stmt = stmt.where(ebooks.c.monitored == int(monitored))
+    if downloading:
+        stmt = stmt.where(select(ebook_jobs.c.book_id).where(ebook_jobs.c.book_id == ebooks.c.id).exists())
+
+    def ordering(columns):
+        key = func.lower(columns[sort])
+        return (key.desc() if desc else key, columns.id)
+
+    # Count before paging. Available pages can have gaps when files are missing.
+    records = (
+        stmt.order_by(None).order_by(*ordering(ebooks.c)).add_columns(func.count().over().label("total")).subquery()
+    )
     edition_columns = [column.label("edition_" + column.name) for column in ebook_editions.c]
     rows = db.select_all(
         select(
@@ -179,7 +203,7 @@ def library_page(offset, limit, *, query="", wanted=False, available=False):
         .outerjoin(ebook_editions, ebook_editions.c.book_id == records.c.id)
         .outerjoin(ebook_jobs, ebook_jobs.c.book_id == records.c.id)
         .outerjoin(ebook_covers, ebook_covers.c.book_id == records.c.id)
-        .order_by(records.c.title, records.c.id)
+        .order_by(*ordering(records.c))
     )
     root = _library_root(settings())
     items = []
@@ -200,7 +224,12 @@ def library_page(offset, limit, *, query="", wanted=False, available=False):
                 "download": _download_info(row["release_title"], row["protocol"], row["next_check_at"]),
             }
         )
-    return {"items": items, "next_offset": offset + limit if len(rows) > limit else None}
+    total = rows[0]["total"] if rows else 0
+    if offset and not rows:
+        total = db.select_one(
+            select(func.count().label("total")).select_from(stmt.limit(None).offset(None).order_by(None).subquery())
+        )["total"]
+    return {"items": items, "total": total, "next_offset": offset + limit if len(rows) > limit else None}
 
 
 def catalog_page(offset, limit, query=""):

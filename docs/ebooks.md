@@ -1,9 +1,20 @@
 # EPUB library
 
-Open **Library → Ebooks** to find works by title, author or ISBN through Open
-Library. An ISBN search preselects the matching edition. Choose an edition or
-request any matching edition. A new request starts monitored and wanted.
-**My ebooks** lists every request and can filter to wanted or available titles.
+Open **Library → Ebooks → Add ebook** or select **Ebooks** in the main
+search results. Enter a title, author or ISBN. The book button in the sidebar
+search goes straight to ebook results. Use **⌘K** or **Ctrl+K** to find a
+book in your library or start an Open Library search.
+
+Choose **Add** to review editions. An ISBN search preselects the matching
+edition. You can also request any matching edition. New requests start
+monitored and wanted.
+
+Use **Grid** or **List** in the library. Filter by title, author, ISBN,
+status or monitoring. Select rows to pause or resume monitoring together.
+Open a title to manage the book or download its EPUB. **Wanted → Ebooks**
+shows wanted requests. **Activity → Ebooks** shows tracked downloads,
+including those that need review.
+
 A book marked wanted and monitored is eligible for automatic search when that
 setting is enabled. Changing either flag leaves an existing download tracked.
 
@@ -31,7 +42,7 @@ setting is enabled. Changing either flag leaves an existing download tracked.
    until Comicarr imports the book. Keep qBittorrent downloads available through
    the import and apply the indexer's seeding policy in qBittorrent.
 4. Save the library directory, completed-download directory and acquisition
-   preferences in **Library → Ebooks → Ebook settings**. Try **Search releases**
+   preferences in **Settings → Ebooks**. Try **Search releases**
    for a test request before enabling automatic search. **Find and download**
    submits the first eligible match in protocol preference order. With torrents
    preferred and Usenet enabled, the search tries Usenet when it cannot submit
@@ -40,7 +51,7 @@ setting is enabled. Changing either flag leaves an existing download tracked.
    for manual review. An unconfirmed submission stays tracked so a response
    timeout cannot start a second job. A client-reported failure or an invalid
    download needs review before another grab.
-5. For a local file, open **Manage → Import an EPUB** on its request. For a
+5. For a local file, open **Import an EPUB** on its request. For a
    client download, use **Check download** or let the scheduled sweep check it
    every three minutes. The sweep checks up to four due downloads and up to
    three wanted requests. Each wanted request is searched again after 12 hours. Toggling **Wanted** back on
@@ -138,9 +149,9 @@ before retiring that library.
 
 ## Maintain the library
 
-Use **Find ebooks → Create a local request** when a title is missing from Open
+Use **Add ebook → Create a local request** when a title is missing from Open
 Library. A title, author and optional ISBN are enough to track it. Use
-**Manage → Edit metadata** to correct its catalogue title, authors, language,
+**Edit metadata** to correct its catalogue title, authors, language,
 description or edition. These edits preserve the original EPUB bytes.
 
 Comicarr takes its cover from the EPUB when one is present. Use

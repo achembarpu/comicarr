@@ -1,12 +1,17 @@
+import { useEbookCount } from "./useEbooks";
 import { plural, t } from "@lingui/core/macro";
 import { useSeries } from "@/hooks/useSeries";
 
 /** "96 series · 56 comics · 40 manga", or a loading word. */
 export function useLibrarySummary(): string {
   const { data: series = [], isLoading } = useSeries();
+  const count = useEbookCount();
+  const ebookCount = count
+    ? plural(count, { one: "# ebook", other: "# ebooks" })
+    : "";
   if (isLoading) return t`loading…`;
   const total = series.length;
-  if (total === 0) return t`0 series`;
+  if (total === 0) return ebookCount || t`0 series`;
   const manga = series.filter(
     (s) => (s.ContentType || "").toLowerCase() === "manga",
   ).length;
@@ -14,5 +19,7 @@ export function useLibrarySummary(): string {
   const seriesCount = plural(total, { one: "# series", other: "# series" });
   const comicCount = plural(comics, { one: "# comic", other: "# comics" });
   const mangaCount = plural(manga, { one: "# manga", other: "# manga" });
-  return t`${seriesCount} · ${comicCount} · ${mangaCount}`;
+  return [t`${seriesCount} · ${comicCount} · ${mangaCount}`, ebookCount]
+    .filter(Boolean)
+    .join(" · ");
 }

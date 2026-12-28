@@ -12,6 +12,7 @@ export type SectionId =
   | "search"
   | "acquisition"
   | "media"
+  | "ebooks"
   | "notifications"
   | "clients"
   | "ai"

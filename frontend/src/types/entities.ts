@@ -275,6 +275,7 @@ export interface ForceSearchResult {
 
 /** Search result from findComic */
 export interface SearchResult {
+  ebook?: import("./ebooks").Work;
   id: string;
   name: string;
   comicid?: string;

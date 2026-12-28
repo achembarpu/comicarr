@@ -7,7 +7,7 @@ import { useJobsHealth } from "@/hooks/useAcquisitionHealth";
 import { jobRows } from "@/lib/healthRows";
 
 export type ActivityTab =
-  "timeline" | "in_flight" | "queue" | "history" | "health";
+  "timeline" | "in_flight" | "queue" | "history" | "health" | "ebooks";
 
 /**
  * The tab row Activity and its Needs you route share, so moving between the
@@ -55,6 +55,11 @@ export function ActivityTabs({
         active={active === "queue"}
         label={t`Direct downloads`}
         onClick={() => go("queue")}
+      />
+      <Tab
+        active={active === "ebooks"}
+        label={t`Ebooks`}
+        onClick={() => go("ebooks")}
       />
       <Tab
         active={active === "history"}

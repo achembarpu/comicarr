@@ -156,3 +156,25 @@ describe("CommandPalette", () => {
     ).toBe("true");
   });
 });
+
+it("finds ebooks in the local library and offers Open Library search", async () => {
+  server.use(
+    http.get("/api/ebooks", ({ request }) => {
+      expect(new URL(request.url).searchParams.get("q")).toBe("Ada");
+      return HttpResponse.json({
+        items: [{ id: "OL1W", title: "Compass", authors: ["Ada"] }],
+        total: 1,
+        next_offset: null,
+      });
+    }),
+  );
+  const user = userEvent.setup();
+  renderPalette();
+  act(() => openCommandPalette());
+  await user.type(await screen.findByRole("combobox"), "Ada");
+  expect(
+    screen.getByRole("option", { name: /Search ebooks for/ }),
+  ).toBeTruthy();
+  await user.click(await screen.findByRole("option", { name: /Compass/ }));
+  expect(screen.getByTestId("where").textContent).toBe("/ebooks/OL1W");
+});
