@@ -13,11 +13,13 @@ torrentinfo is the probe used by the auto-snatch worker and restart recovery.
 Every return path that callers index must be a dict with snatch_status set.
 """
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from comicarr.app.core import runtime
+from comicarr.app.downloads.torrent import monitor
 from comicarr.app.search import service
 
 HASH40 = "a" * 40
@@ -323,27 +325,52 @@ def test_local_torrent_pp_copies_a_completed_download(monkeypatch):
     assert result["copied_filepath"] == "/downloads/Saga.cbz.copy"
 
 
-def test_local_torrent_pp_copies_a_completed_qbittorrent_download(monkeypatch):
+def test_local_torrent_pp_stages_only_completed_qbittorrent_archives(monkeypatch, tmp_path):
+    tmp_path = tmp_path.resolve()
+    monkeypatch.setattr(runtime.current(), "use_deluge", False)
+    monkeypatch.setattr(runtime.current(), "use_rtorrent", False)
     monkeypatch.setattr(runtime.current(), "use_qbittorrent", True, raising=False)
     runtime.current().config.LOCAL_TORRENT_PP = True
     runtime.current().config.QBITTORRENT_HOST = "qb"
     runtime.current().config.QBITTORRENT_USERNAME = "u"
     runtime.current().config.QBITTORRENT_PASSWORD = "p"
+    runtime.current().config.QBITTORRENT_FOLDER = str(tmp_path)
+    pack = tmp_path / "Saga"
+    pack.mkdir()
+    (pack / "Saga 001.cbz").write_bytes(b"first issue")
+    (pack / "Saga 002.cbz").write_bytes(b"second issue")
+    (pack / "sample.cbz").write_bytes(b"unselected")
+    (tmp_path / "Unrelated.cbz").write_bytes(b"another download")
 
     fake_client = MagicMock()
     fake_client.connect.return_value = True
     fake_client.list_torrents.return_value = [
-        {"hash": HASH40, "progress": 1.0, "save_path": "/downloads", "name": "Saga.cbz"}
+        {"hash": HASH40, "progress": 1.0, "save_path": str(tmp_path), "name": "Saga"}
     ]
-    fake_client.torrent_files.return_value = [{"name": "Saga.cbz"}]
+    fake_client.torrent_files.return_value = [
+        {"name": "Saga/Saga 001.cbz", "progress": 1, "priority": 1},
+        {"name": "Saga/Saga 002.cbz", "progress": 1, "priority": 1},
+        {"name": "Saga/sample.cbz", "progress": 1, "priority": 0},
+    ]
 
-    with (
-        patch("comicarr.app.downloads.torrent.clients.qbittorrent.TorrentClient", return_value=fake_client),
-        patch("shutil.copy") as copy,
-    ):
+    with patch("comicarr.app.downloads.torrent.clients.qbittorrent.TorrentClient", return_value=fake_client):
         result = service.torrentinfo(torrent_hash=HASH40, download=True)
+        assert result["snatch_status"] == "MONITOR COMPLETE", result.get("error")
+        queue = Path(result["copied_filepath"])
+        assert queue.parent == tmp_path
+        assert not list(queue.iterdir())
+        assert not list(tmp_path.glob(".comicarr-torrent-*"))
+        with monitor.stage_qbittorrent_download(HASH40, queue) as folder:
+            staged = Path(folder)
+            assert {p.name: p.read_bytes() for p in staged.rglob("*.cbz")} == {
+                "Saga 001.cbz": b"first issue",
+                "Saga 002.cbz": b"second issue",
+            }
+        assert not staged.exists()
+        fake_client.torrent_files.return_value[0]["name"] = "../Saga 001.cbz"
+        rejected = service.torrentinfo(torrent_hash=HASH40, download=True)
 
-    assert result["snatch_status"] == "MONITOR COMPLETE"
-    copy.assert_called_once_with("/downloads/Saga.cbz", "/downloads/Saga.cbz.copy")
-    assert result["copied_filepath"] == "/downloads/Saga.cbz.copy"
+    assert (pack / "Saga 001.cbz").read_bytes() == b"first issue"
+    assert rejected["snatch_status"] == "STAGING ERROR"
+    assert "copied_filepath" not in rejected
     fake_client.stop_torrent.assert_not_called()

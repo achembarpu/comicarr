@@ -2030,6 +2030,10 @@ msgstr "Automatic release checks and outbound announcements."
 msgid "Automatically create series folders for imported files"
 msgstr "Automatically create series folders for imported files"
 
+#: src/components/settings/DownloadClientsTab.tsx
+msgid "Automatically import completed torrents"
+msgstr "Automatically import completed torrents"
+
 #: src/components/settings/MediaManagementTab.tsx
 msgid "Automatically import matching files from the Import Inbox. Turn off to review every file; suggested matches are kept."
 msgstr "Automatically import matching files from the Import Inbox. Turn off to review every file; suggested matches are kept."
@@ -2671,6 +2675,10 @@ msgstr "Comicarr can start fresh or pull your existing series, issues, and downl
 #: src/pages/DiscoverPage.tsx
 msgid "Comicarr can suggest series you might enjoy based on the library you already track. Configure an AI provider in Settings to enable recommendations."
 msgstr "Comicarr can suggest series you might enjoy based on the library you already track. Configure an AI provider in Settings to enable recommendations."
+
+#: src/components/settings/DownloadClientsTab.tsx
+msgid "Comicarr copies the finished archives from the shared save path before importing. Restart Comicarr after enabling this setting."
+msgstr "Comicarr copies the finished archives from the shared save path before importing. Restart Comicarr after enabling this setting."
 
 #: src/components/series/SeriesFolder.tsx
 msgid "Comicarr could not change the folder. Try again."
@@ -9314,6 +9322,10 @@ msgstr "The comics pull list for this week isn’t available yet, so this shows 
 #: src/components/releases/MyReleasesView.tsx
 msgid "The comics pull source hasn't published this week or can't be reached, and none of your series has a release date in it. Try Refresh releases later, or turn off Only my library to see this week's manga."
 msgstr "The comics pull source hasn't published this week or can't be reached, and none of your series has a release date in it. Try Refresh releases later, or turn off Only my library to see this week's manga."
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the completed torrent archives could not be copied for post-processing"
+msgstr "the completed torrent archives could not be copied for post-processing"
 
 #: src/lib/healthBand.ts
 msgid "the configured client cannot be verified after a restart"

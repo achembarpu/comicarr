@@ -28,9 +28,15 @@ idiom silently treats a dead client as connected. Everything here routes through
 """
 
 import os
+import shutil
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
 
 from comicarr.app.core import logger, runtime
+from comicarr.app.downloads.pp_commands import PostProcessCommandError, validate_mapped_path
 from comicarr.app.downloads.torrent.contracts import normalize_connection_result
+from comicarr.app.imports.scanutil import COMIC_EXTENSIONS
 
 _TORRENT_FIELDS = (
     "hash",
@@ -194,16 +200,16 @@ def _probe_qbittorrent(torrent_hash):
 
     folder = entry.get("save_path") or entry.get("content_path")
     try:
-        files = [_join(folder, f.get("name")) for f in client.torrent_files(torrent_hash) or [] if f.get("name")]
+        members = [member for member in client.torrent_files(torrent_hash) or [] if member.get("name")]
     except Exception:
-        files = []
+        members = []
 
-    return _found(
+    result = _found(
         torrent_hash,
         name=entry.get("name"),
         folder=folder,
         completed=float(entry.get("progress") or 0) >= 1,
-        files=files,
+        files=[_join(folder, member["name"]) for member in members],
         label=entry.get("category"),
         total_filesize=entry.get("size"),
         upload_total=entry.get("uploaded"),
@@ -211,6 +217,12 @@ def _probe_qbittorrent(torrent_hash):
         ratio=entry.get("ratio"),
         time_started=entry.get("added_on"),
     )
+    result["complete_files"] = [
+        _join(folder, member["name"])
+        for member in members
+        if member.get("progress") == 1 and member.get("priority") != 0
+    ]
+    return result
 
 
 def _probe_transmission(torrent_hash):
@@ -296,6 +308,55 @@ def _join(folder, path):
     if not folder or os.path.isabs(path):
         return path
     return os.path.join(folder, path)
+
+
+QBITTORRENT_QUEUE = ".comicarr-qbittorrent"
+
+
+def _completed_archives(snapshot):
+    root = validate_mapped_path(snapshot.get("folder"))
+    if not root.is_dir():
+        raise PostProcessCommandError("qBittorrent's save path must be a directory")
+    files = []
+    for path in dict.fromkeys(map(Path, snapshot.get("complete_files") or ())):
+        if path.suffix.casefold() not in COMIC_EXTENSIONS:
+            continue
+        if not path.is_relative_to(root) or path.resolve() != path or not path.is_file():
+            raise PostProcessCommandError("A completed torrent archive is outside its save path or missing")
+        files.append(path)
+    if not files:
+        raise PostProcessCommandError("The completed torrent contains no readable comic archives")
+
+    return root, files
+
+
+def qbittorrent_queue_folder(snapshot):
+    """Keep an empty command anchor for restart recovery. Never process the save root."""
+    root, _ = _completed_archives(snapshot)
+    queue = root / QBITTORRENT_QUEUE
+    queue.mkdir(mode=0o700, exist_ok=True)
+    if queue.is_symlink() or any(queue.iterdir()):
+        raise PostProcessCommandError("The qBittorrent queue directory must be empty and local")
+    return str(queue)
+
+
+@contextmanager
+def stage_qbittorrent_download(torrent_hash, queue):
+    """Only the claimed processor owns a writable copy, including on restart."""
+    if not torrent_hash:
+        raise PostProcessCommandError("Missing qBittorrent download identity")
+    snapshot = probe(torrent_hash)
+    if snapshot.get("client") != "qbittorrent" or not snapshot.get("completed"):
+        raise PostProcessCommandError("The completed qBittorrent download is unavailable")
+    root, files = _completed_archives(snapshot)
+    if root / QBITTORRENT_QUEUE != Path(queue):
+        raise PostProcessCommandError("The qBittorrent save path has changed")
+    with tempfile.TemporaryDirectory(prefix=".comicarr-torrent-", dir=root) as staged:
+        for path in files:
+            destination = Path(staged) / path.relative_to(root)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, destination)
+        yield staged
 
 
 def _pause_credentials(route):

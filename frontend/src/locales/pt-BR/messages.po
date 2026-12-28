@@ -2031,6 +2031,10 @@ msgstr "Verificações automáticas de versões e anúncios de saída."
 msgid "Automatically create series folders for imported files"
 msgstr "Criar pastas de série automaticamente para arquivos importados"
 
+#: src/components/settings/DownloadClientsTab.tsx
+msgid "Automatically import completed torrents"
+msgstr ""
+
 #: src/components/settings/MediaManagementTab.tsx
 msgid "Automatically import matching files from the Import Inbox. Turn off to review every file; suggested matches are kept."
 msgstr "Importar automaticamente os arquivos correspondentes da caixa de importação. Desative para revisar cada arquivo; as correspondências sugeridas são mantidas."
@@ -2672,6 +2676,10 @@ msgstr "O Comicarr pode começar do zero ou trazer suas séries, edições e his
 #: src/pages/DiscoverPage.tsx
 msgid "Comicarr can suggest series you might enjoy based on the library you already track. Configure an AI provider in Settings to enable recommendations."
 msgstr "O Comicarr pode sugerir séries de que você talvez goste com base na biblioteca que você já acompanha. Configure um provedor de IA em Configurações para ativar as recomendações."
+
+#: src/components/settings/DownloadClientsTab.tsx
+msgid "Comicarr copies the finished archives from the shared save path before importing. Restart Comicarr after enabling this setting."
+msgstr ""
 
 #: src/components/series/SeriesFolder.tsx
 msgid "Comicarr could not change the folder. Try again."
@@ -9315,6 +9323,10 @@ msgstr "A agenda de HQs desta semana ainda não está disponível, então são m
 #: src/components/releases/MyReleasesView.tsx
 msgid "The comics pull source hasn't published this week or can't be reached, and none of your series has a release date in it. Try Refresh releases later, or turn off Only my library to see this week's manga."
 msgstr "A fonte da agenda de HQs não publicou esta semana ou está inacessível, e nenhuma das suas séries tem data de lançamento nela. Tente Atualizar lançamentos mais tarde ou desative Só minha biblioteca para ver os mangás da semana."
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the completed torrent archives could not be copied for post-processing"
+msgstr ""
 
 #: src/lib/healthBand.ts
 msgid "the configured client cannot be verified after a restart"
