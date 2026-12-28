@@ -31,6 +31,7 @@ import os
 import shutil
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from comicarr.app.core import logger, runtime
@@ -354,8 +355,10 @@ def _join(folder, path):
     return os.path.join(folder, path)
 
 
-def stage_qbittorrent_download(snapshot):
-    """Copy only the finished comic archives in this torrent's file list."""
+QBITTORRENT_QUEUE = ".comicarr-qbittorrent"
+
+
+def _completed_archives(snapshot):
     root = validate_mapped_path(snapshot.get("folder"))
     if not root.is_dir():
         raise PostProcessCommandError("qBittorrent's save path must be a directory")
@@ -369,16 +372,36 @@ def stage_qbittorrent_download(snapshot):
     if not files:
         raise PostProcessCommandError("The completed torrent contains no readable comic archives")
 
-    staged = Path(tempfile.mkdtemp(prefix=".comicarr-torrent-", dir=root))
-    try:
+    return root, files
+
+
+def qbittorrent_queue_folder(snapshot):
+    """Keep an empty command anchor for restart recovery. Never process the save root."""
+    root, _ = _completed_archives(snapshot)
+    queue = root / QBITTORRENT_QUEUE
+    queue.mkdir(mode=0o700, exist_ok=True)
+    if queue.is_symlink() or any(queue.iterdir()):
+        raise PostProcessCommandError("The qBittorrent queue directory must be empty and local")
+    return str(queue)
+
+
+@contextmanager
+def stage_qbittorrent_download(torrent_hash, queue):
+    """Only the claimed processor owns a writable copy, including on restart."""
+    if not torrent_hash:
+        raise PostProcessCommandError("Missing qBittorrent download identity")
+    snapshot = probe(torrent_hash)
+    if snapshot.get("client") != "qbittorrent" or not snapshot.get("completed"):
+        raise PostProcessCommandError("The completed qBittorrent download is unavailable")
+    root, files = _completed_archives(snapshot)
+    if root / QBITTORRENT_QUEUE != Path(queue):
+        raise PostProcessCommandError("The qBittorrent save path has changed")
+    with tempfile.TemporaryDirectory(prefix=".comicarr-torrent-", dir=root) as staged:
         for path in files:
-            destination = staged / path.relative_to(root)
+            destination = Path(staged) / path.relative_to(root)
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, destination)
-    except OSError:
-        shutil.rmtree(staged)
-        raise
-    return str(staged)
+        yield staged
 
 
 def _pause_credentials(route):

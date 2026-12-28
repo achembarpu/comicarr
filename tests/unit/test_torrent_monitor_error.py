@@ -227,3 +227,52 @@ def test_monitor_error_then_progress_then_complete_reaches_pp(sqlite_ddl_db, mon
     assert journal.read_one(key)["stage"] == journal.DOWNLOADED
     assert pp_queue.qsize() == 1
     assert pp_queue.get_nowait()["journal_release_key"] == key
+
+
+def test_queue_claim_bounds_qbittorrent_copies(sqlite_ddl_db, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from comicarr.app.downloads import postprocessing
+    from comicarr.app.downloads.torrent import monitor
+
+    root = tmp_path.resolve() / "downloads"
+    root.mkdir(exist_ok=True)
+    source = root / "Torrent.cbz"
+    source.write_bytes(b"seed")
+    snapshot = {"client": "qbittorrent", "folder": str(root), "complete_files": [str(source)], "completed": True}
+    folder = monitor.qbittorrent_queue_folder(snapshot)
+    result = dict(snapshot, snatch_status="MONITOR COMPLETE", name=source.name, copied_filepath=folder)
+    item = _item()
+    key = item["journal_release_key"]
+    pending = queue.Queue()
+    monkeypatch.setattr(runtime.current(), "pp_queue", pending)
+    monkeypatch.setattr(monitor, "probe", lambda digest: snapshot if digest == "hash" else {})
+    service._handle_torrent_monitor_result(item, result)
+    service._handle_torrent_monitor_result(item, result)
+    assert pending.qsize() == 1
+    assert not list(root.glob(".comicarr-torrent-*"))
+
+    edited = []
+
+    def fail_processing(command):
+        staged = Path(command["nzb_folder"]) / source.name
+        assert staged.read_bytes() == b"seed"
+        staged.write_bytes(b"edited")
+        edited.append(staged)
+        raise OSError("processing failed")
+
+    monkeypatch.setattr(postprocessing, "_post_process", fail_processing)
+    request = pending.get_nowait()
+    with monkeypatch.context() as first:
+        first.setattr(
+            postprocessing, "_post_process", lambda command: postprocessing._Execution(postprocessing.NOTHING)
+        )
+        assert postprocessing.run(request).status == "processed"
+    assert not list(root.glob(".comicarr-torrent-*"))
+    assert journal.read_one(key)["stage"] == journal.POST_PROCESSING
+    assert postprocessing.recover(key).status == "failed"
+    assert journal.read_one(key)["stage"] == journal.MANUAL_REVIEW
+    assert len(edited) == 1
+    assert not edited[0].exists()
+    assert source.read_bytes() == b"seed"
+    assert not list(root.glob(".comicarr-torrent-*"))

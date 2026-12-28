@@ -12,6 +12,7 @@
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from functools import wraps
+from pathlib import Path
 
 from comicarr.app.attention import ManualReview, record
 from comicarr.app.common.redaction import redacted_traceback
@@ -195,6 +196,15 @@ def _post_process(item):
 
 def _execute(item):
     """Run one request; None means nothing ran."""
+    from comicarr.app.downloads.torrent import monitor as torrent_monitor
+
+    if Path(item["nzb_folder"]).name == torrent_monitor.QBITTORRENT_QUEUE:
+        key = item.get("journal_release_key")
+        row = journal.read_one(key) if key else None
+        if not row or row.get("stage") != journal.POST_PROCESSING:
+            raise PostProcessCommandError("A qBittorrent import needs a current processing claim")
+        with torrent_monitor.stage_qbittorrent_download(row.get("hash"), item["nzb_folder"]) as staged:
+            return _post_process(dict(item, nzb_folder=staged))
     if item.get("source") == "monitor":
         if item.get("failed"):
             return None
