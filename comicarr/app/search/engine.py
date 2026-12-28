@@ -763,7 +763,7 @@ def _search_init(
                     "allow_packs": allow_packs,
                     "manga_volume_terms": manga_volume_terms,
                     "manga_chapter_terms": manga_chapter_terms,
-                    "manga_series_name": ComicName if content_type == "manga" else None,
+                    "manga_series_name": ComicName if content_type == "manga" and chapter_number is not None else None,
                     "manga_pack_term": manga_pack_term if searchmode != "rss" else None,
                     "manga_single_volume": manga_single_volume,
                     "evaluator": evaluator,
@@ -2807,6 +2807,7 @@ def searchforissue(
                 else:
                     comic = db.select_one(select(comics).where(comics.c.ComicID == ComicID))
                     content_type = "manga" if series_kind.is_manga(comic) else "comic"
+                    allow_packs = pack_search_enabled(comic["AllowPacks"])
                     if content_type == "manga":
                         manga_row = db.select_one(
                             select(issues.c.ChapterNumber, issues.c.VolumeNumber).where(issues.c.IssueID == issueid)

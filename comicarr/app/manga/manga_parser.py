@@ -82,7 +82,7 @@ _PAT_CHAPTER_PREFIX = re.compile(
 
 _PAT_VOLUME_ONLY = re.compile(
     r"^(?P<series>.+?)\s+"
-    r"v(?:ol(?:ume)?)?\.?\s*(?P<volume>\d+(?:\.\d+)?)"
+    r"v(?P<volume>\d+(?:\.\d+)?)"
     r"\s*$",
     re.IGNORECASE,
 )

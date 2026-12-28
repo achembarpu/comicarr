@@ -551,10 +551,8 @@ class EvaluationSession:
             # would fail every result. Match against the real name instead.
             match_name = is_info.get("manga_match_name") or is_info.get("manga_query_name") or ComicName
             manga_volume_pass = bool(is_info.get("manga_match_name"))
-            manga_release = (
-                manga_volume_pass
-                or bool(is_info.get("manga_search"))
-                or booktype_bypasses_format_gates(is_info["booktype"])
+            manga_release = not manga_volume_pass and (
+                bool(is_info.get("manga_search")) or booktype_bypasses_format_gates(is_info["booktype"])
             )
             nzbprov = is_info["nzbprov"]
             RSS = is_info["RSS"]
@@ -985,14 +983,9 @@ class EvaluationSession:
                 if not series_titles_match(release["series_name"], match_name, creator=is_info.get("manga_creator")):
                     self._reject("rejected.series_mismatch")
                 chapter = release["chapter_number"]
-                if manga_volume_pass:
-                    if chapter is not None or not manga_volume_satisfies(release["volume_number"], findcomiciss):
-                        self._reject("rejected.volume_mismatch")
-                    number = findcomiciss
-                else:
-                    if chapter is None or configured.issuedigits(format(chapter, "g")) != intIss:
-                        self._reject("rejected.issue_mismatch")
-                    number = format(chapter, "g")
+                if chapter is None or configured.issuedigits(format(chapter, "g")) != intIss:
+                    self._reject("rejected.issue_mismatch")
+                number = format(chapter, "g")
                 parsed_comic = {"booktype": "Manga", "issue_number": number, "series_volume": None, "issue_year": None}
             else:
                 p_comic = filechecker.FileChecker(file=ComicTitle, watchcomic=match_name)
@@ -1028,6 +1021,7 @@ class EvaluationSession:
                     any([parsed_comic["booktype"] == "issue", "One-Shot" in parsed_comic["booktype"]]),
                 ]
             )
+            or booktype_bypasses_format_gates(booktype)
             or booktype_bypasses_format_gates(parsed_comic.get("booktype"))
             or all([booktype != parsed_comic["booktype"], ignore_booktype is True])
             or self._override_reason == "rejected.book_type"
@@ -1278,15 +1272,36 @@ class EvaluationSession:
             logger.fdebug("SCVersion: %s" % S_ComicVersion)
             logger.fdebug("ComicYear: %s" % ComicYear)
 
-            if (
-                annualize
-                and parsed_comic["issue_number"] is not None
-                and any(
-                    [
-                        int(ComicYear) == int(F_ComicVersion),
-                        int(ComicYear) == int(parsed_comic["issue_number"]),
-                    ]
-                )
+            # fndcomicversion or the parsed volume: the version arms above only
+            # recognise an all-digit vNN, so a FRACTIONAL volume leaves
+            # fndcomicversion None even though FileChecker parsed `v01.5`
+            # perfectly well. The comparison then failed and the half volume
+            # this branch exists to accept was rejected before the post-gate
+            # fallback could run.
+            parsed_volume = fndcomicversion or parsed_comic.get("series_volume")
+            if manga_volume_pass and manga_volume_satisfies(parsed_volume, findcomiciss):
+                # "vNN" means different things in the two formats. In a comic
+                # release it is which RUN of the series this is (Amazing
+                # Spider-Man v2), which is why the arms below compare it to the
+                # series' ComicVersion or year. In manga it is which BOOK --
+                # volume 30 of one continuous series -- so the only meaningful
+                # comparison is against the volume being searched for.
+                #
+                # Without this, a manga volume matches only when the series'
+                # ComicVersion happens to equal the volume number, i.e. volume 1
+                # of a v1 series, and every later volume is discarded with
+                # "Versions wrong" despite being the exact release requested.
+                logger.fdebug("[MANGA] volume %s matches the volume searched for" % fndcomicversion)
+            elif all(
+                [
+                    annualize is True,
+                    parsed_comic["issue_number"] is not None,
+                ]
+            ) and any(
+                [
+                    int(ComicYear) == int(F_ComicVersion),
+                    int(ComicYear) == int(parsed_comic["issue_number"]),
+                ]
             ):
                 logger.fdebug(
                     "We matched on versions for annuals %s (%s = %s = %s)"
@@ -1528,6 +1543,16 @@ class EvaluationSession:
                     or all([cmloopit == 4, findcomiciss is None, pc_in is None])
                     or all([cmloopit == 4, findcomiciss is None, pc_in == 1])
                     or all([cmloopit == 4, findcomiciss == 1, pc_in is None])
+                    or all(
+                        [
+                            manga_volume_pass,
+                            pc_in is None,
+                            manga_volume_satisfies(
+                                filecomic.get("volume") or filecomic.get("series_volume"),
+                                findcomiciss,
+                            ),
+                        ]
+                    )
                 ):
                     nowrite = False
                     logger.info(

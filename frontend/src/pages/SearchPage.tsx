@@ -7,6 +7,7 @@ import {
   LayoutGrid,
   LayoutList,
   Search as SearchIcon,
+  Settings,
 } from "lucide-react";
 import PageShell from "@/components/layout/PageShell";
 import { Button } from "@/components/ui/button";
@@ -97,7 +98,8 @@ const mangaSortMapping: Record<string, string> = {
 
 export default function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { comicsEnabled, mangaEnabled, isLoaded } = useContentSources();
+  const { comicsEnabled, comicsConfigured, mangaEnabled, isLoaded } =
+    useContentSources();
 
   const urlQuery = searchParams.get("q") || "";
   const urlPage = parseInt(searchParams.get("page") || "1") || 1;
@@ -405,12 +407,28 @@ export default function SearchPage() {
 
         {error && (
           <div className="px-8 py-6">
-            <EmptyState
-              variant="custom"
-              eyebrow={t`SEARCH · ERROR`}
-              title={t`Search failed`}
-              description={error.message}
-            />
+            {searchMode === "comic" &&
+            !comicsConfigured &&
+            error.message.includes("Comic Vine API key") ? (
+              <EmptyState
+                variant="custom"
+                icon={Settings}
+                eyebrow={t`PROVIDER · NOT CONFIGURED`}
+                title={t`Comic Vine API key required`}
+                description={t`Add a Comic Vine API key in Settings → Sources and keys to search comics.`}
+                action={{
+                  label: t`Open Sources and keys`,
+                  to: "/settings?section=api",
+                }}
+              />
+            ) : (
+              <EmptyState
+                variant="custom"
+                eyebrow={t`SEARCH · ERROR`}
+                title={t`Search failed`}
+                description={error.message}
+              />
+            )}
           </div>
         )}
 

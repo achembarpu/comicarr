@@ -708,7 +708,8 @@ def test_a_numberless_single_volume_download_is_registered_as_a_volume(tmp_path,
     download = tmp_path / "download"
     download.mkdir()
     filename = "NOiSE (2007) (Digital) (1r0n).cbz"
-    (download / filename).write_bytes(b"volume")
+    volume = comic_archive()
+    (download / filename).write_bytes(volume)
     manga_root = tmp_path / "manga"
     with get_engine().begin() as conn:
         conn.execute(
@@ -739,6 +740,6 @@ def test_a_numberless_single_volume_download_is_registered_as_a_volume(tmp_path,
     assert result.outcome == COMPLETED
     registered = _row(manga_volumes, VolumeID=result.issue_id)
     assert registered["VolumeNumber"] == "1"
-    assert registered["Location"] == filename
-    assert (manga_root / "NOiSE" / filename).read_bytes() == b"volume"
+    assert registered["Location"] == "NOiSE v01.cbz"
+    assert (manga_root / "NOiSE" / registered["Location"]).read_bytes() == volume
     assert _stage("rk-one-volume") == journal.POST_PROCESSED

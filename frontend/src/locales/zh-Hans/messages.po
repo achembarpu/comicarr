@@ -1403,6 +1403,10 @@ msgstr "将 {name} 添加到文件夹"
 msgid "Add {title}"
 msgstr "添加 {title}"
 
+#: src/pages/SearchPage.tsx
+msgid "Add a Comic Vine API key in Settings → Sources and keys to search comics."
+msgstr ""
+
 #: src/components/storyarcs/ArcSearch.tsx
 msgid "Add a Comic Vine API key in Settings → Sources and keys to search story arcs."
 msgstr "请在 设置 → 来源与密钥 中添加 Comic Vine API 密钥以搜索故事线。"
@@ -2685,6 +2689,7 @@ msgid "Comic Vine API key must be 40 characters"
 msgstr "Comic Vine API 密钥必须为 40 个字符"
 
 #: src/components/storyarcs/ArcSearch.tsx
+#: src/pages/SearchPage.tsx
 msgid "Comic Vine API key required"
 msgstr "需要 Comic Vine API 密钥"
 
@@ -7043,6 +7048,7 @@ msgstr "打开系列"
 
 #: src/components/activity/attention/SystemProblems.tsx
 #: src/components/storyarcs/ArcSearch.tsx
+#: src/pages/SearchPage.tsx
 msgid "Open Sources and keys"
 msgstr "打开来源与密钥"
 
@@ -7354,6 +7360,7 @@ msgid "Provider"
 msgstr "提供方"
 
 #: src/components/storyarcs/ArcSearch.tsx
+#: src/pages/SearchPage.tsx
 msgid "PROVIDER · NOT CONFIGURED"
 msgstr "提供方 · 未配置"
 
@@ -8251,6 +8258,10 @@ msgstr "运行中…"
 #: src/components/settings/DownloadClientsTab.tsx
 msgid "SABnzbd API key"
 msgstr "SABnzbd API 密钥"
+
+#: src/components/activity/timeline/sentences.ts
+msgid "SABnzbd could not complete this release"
+msgstr ""
 
 #: src/components/activity/timeline/sentences.ts
 msgid "SABnzbd no longer has this job (removed from queue or history)"
@@ -9653,6 +9664,18 @@ msgid "The built-in release calendar could not be reached. It needs no setup, an
 msgstr "无法连接内置的发行日历。它无需设置，Comicarr 会在下次刷新时重试。"
 
 #: src/components/activity/timeline/sentences.ts
+msgid "the collection could not be written to the library"
+msgstr ""
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the collection download failed"
+msgstr ""
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the collection is no longer in the torrent client"
+msgstr ""
+
+#: src/components/activity/timeline/sentences.ts
 msgid "the comic file wasn't found"
 msgstr "未找到漫画文件"
 
@@ -9663,6 +9686,10 @@ msgstr "本周的漫画拉取列表尚不可用，因此这里显示的是你的
 #: src/components/releases/MyReleasesView.tsx
 msgid "The comics pull source hasn't published this week or can't be reached, and none of your series has a release date in it. Try Refresh releases later, or turn off Only my library to see this week's manga."
 msgstr "漫画拉取来源本周尚未发布或无法访问，而且你的系列在其中都没有发布日期。请稍后尝试“刷新新刊”，或关闭“仅我的书库”以查看本周的日漫。"
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the completed torrent archives could not be copied for post-processing"
+msgstr ""
 
 #: src/lib/healthBand.ts
 msgid "the configured client cannot be verified after a restart"
@@ -9703,6 +9730,10 @@ msgstr "下载客户端缺少主机或 API 密钥。请在设置中完成配置�
 #: src/lib/healthBand.ts
 msgid "the download client is not configured"
 msgstr "下载客户端未配置"
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the download did not verify against the tracked collection"
+msgstr ""
 
 #: src/lib/healthBand.ts
 msgid "the download directory is not reachable"
@@ -9860,6 +9891,10 @@ msgstr "无法将已标记的文件复制到书库"
 #: src/components/activity/timeline/sentences.ts
 msgid "the torrent client no longer has this torrent"
 msgstr "种子客户端中已没有此种子"
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the torrent stalled"
+msgstr ""
 
 #: src/components/activity/timeline/sentences.ts
 msgid "the torrent's hash is invalid"

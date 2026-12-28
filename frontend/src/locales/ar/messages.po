@@ -1403,6 +1403,10 @@ msgstr "إضافة {name} إلى مجلد"
 msgid "Add {title}"
 msgstr "إضافة {title}"
 
+#: src/pages/SearchPage.tsx
+msgid "Add a Comic Vine API key in Settings → Sources and keys to search comics."
+msgstr ""
+
 #: src/components/storyarcs/ArcSearch.tsx
 msgid "Add a Comic Vine API key in Settings → Sources and keys to search story arcs."
 msgstr "أضف مفتاح Comic Vine API في الإعدادات ← المصادر والمفاتيح للبحث عن الأقواس القصصية."
@@ -2685,6 +2689,7 @@ msgid "Comic Vine API key must be 40 characters"
 msgstr "يجب أن يتكون مفتاح Comic Vine API من 40 حرفًا"
 
 #: src/components/storyarcs/ArcSearch.tsx
+#: src/pages/SearchPage.tsx
 msgid "Comic Vine API key required"
 msgstr "مفتاح Comic Vine API مطلوب"
 
@@ -7043,6 +7048,7 @@ msgstr "فتح السلسلة"
 
 #: src/components/activity/attention/SystemProblems.tsx
 #: src/components/storyarcs/ArcSearch.tsx
+#: src/pages/SearchPage.tsx
 msgid "Open Sources and keys"
 msgstr "فتح المصادر والمفاتيح"
 
@@ -7354,6 +7360,7 @@ msgid "Provider"
 msgstr "المزوّد"
 
 #: src/components/storyarcs/ArcSearch.tsx
+#: src/pages/SearchPage.tsx
 msgid "PROVIDER · NOT CONFIGURED"
 msgstr "المزوّد · غير مُعد"
 
@@ -8251,6 +8258,10 @@ msgstr "قيد التشغيل…"
 #: src/components/settings/DownloadClientsTab.tsx
 msgid "SABnzbd API key"
 msgstr "مفتاح SABnzbd API"
+
+#: src/components/activity/timeline/sentences.ts
+msgid "SABnzbd could not complete this release"
+msgstr ""
 
 #: src/components/activity/timeline/sentences.ts
 msgid "SABnzbd no longer has this job (removed from queue or history)"
@@ -9653,6 +9664,18 @@ msgid "The built-in release calendar could not be reached. It needs no setup, an
 msgstr "تعذّر الوصول إلى تقويم الإصدارات المدمج. لا يحتاج إلى إعداد، وسيعيد Comicarr المحاولة عند التحديث التالي."
 
 #: src/components/activity/timeline/sentences.ts
+msgid "the collection could not be written to the library"
+msgstr ""
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the collection download failed"
+msgstr ""
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the collection is no longer in the torrent client"
+msgstr ""
+
+#: src/components/activity/timeline/sentences.ts
 msgid "the comic file wasn't found"
 msgstr "لم يُعثر على ملف القصة المصورة"
 
@@ -9663,6 +9686,10 @@ msgstr "قائمة سحب القصص المصورة لهذا الأسبوع غي
 #: src/components/releases/MyReleasesView.tsx
 msgid "The comics pull source hasn't published this week or can't be reached, and none of your series has a release date in it. Try Refresh releases later, or turn off Only my library to see this week's manga."
 msgstr "لم ينشر مصدر سحب القصص المصورة هذا الأسبوع أو يتعذر الوصول إليه، ولا تملك أي من سلاسلك تاريخ إصدار فيه. جرّب «تحديث الإصدارات» لاحقًا، أو أوقف «مكتبتي فقط» لرؤية مانغا هذا الأسبوع."
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the completed torrent archives could not be copied for post-processing"
+msgstr ""
 
 #: src/lib/healthBand.ts
 msgid "the configured client cannot be verified after a restart"
@@ -9703,6 +9730,10 @@ msgstr "ينقص عميل التنزيل المضيف أو مفتاح API. أك�
 #: src/lib/healthBand.ts
 msgid "the download client is not configured"
 msgstr "عميل التنزيل غير مُعد"
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the download did not verify against the tracked collection"
+msgstr ""
 
 #: src/lib/healthBand.ts
 msgid "the download directory is not reachable"
@@ -9860,6 +9891,10 @@ msgstr "تعذّر نسخ الملف الموسوم إلى المكتبة"
 #: src/components/activity/timeline/sentences.ts
 msgid "the torrent client no longer has this torrent"
 msgstr "لم يعد هذا التورنت موجودًا في عميل التورنت"
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the torrent stalled"
+msgstr ""
 
 #: src/components/activity/timeline/sentences.ts
 msgid "the torrent's hash is invalid"

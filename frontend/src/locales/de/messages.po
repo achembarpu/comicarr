@@ -1403,6 +1403,10 @@ msgstr "{name} zu einem Ordner hinzufügen"
 msgid "Add {title}"
 msgstr "{title} hinzufügen"
 
+#: src/pages/SearchPage.tsx
+msgid "Add a Comic Vine API key in Settings → Sources and keys to search comics."
+msgstr ""
+
 #: src/components/storyarcs/ArcSearch.tsx
 msgid "Add a Comic Vine API key in Settings → Sources and keys to search story arcs."
 msgstr "Füge unter Einstellungen → Quellen und Schlüssel einen Comic-Vine-API-Schlüssel hinzu, um Story-Arcs zu suchen."
@@ -2685,6 +2689,7 @@ msgid "Comic Vine API key must be 40 characters"
 msgstr "Der Comic-Vine-API-Schlüssel muss 40 Zeichen lang sein"
 
 #: src/components/storyarcs/ArcSearch.tsx
+#: src/pages/SearchPage.tsx
 msgid "Comic Vine API key required"
 msgstr "Comic-Vine-API-Schlüssel erforderlich"
 
@@ -7043,6 +7048,7 @@ msgstr "Serie öffnen"
 
 #: src/components/activity/attention/SystemProblems.tsx
 #: src/components/storyarcs/ArcSearch.tsx
+#: src/pages/SearchPage.tsx
 msgid "Open Sources and keys"
 msgstr "Quellen und Schlüssel öffnen"
 
@@ -7354,6 +7360,7 @@ msgid "Provider"
 msgstr "Anbieter"
 
 #: src/components/storyarcs/ArcSearch.tsx
+#: src/pages/SearchPage.tsx
 msgid "PROVIDER · NOT CONFIGURED"
 msgstr "ANBIETER · NICHT EINGERICHTET"
 
@@ -8251,6 +8258,10 @@ msgstr "Läuft…"
 #: src/components/settings/DownloadClientsTab.tsx
 msgid "SABnzbd API key"
 msgstr "SABnzbd-API-Schlüssel"
+
+#: src/components/activity/timeline/sentences.ts
+msgid "SABnzbd could not complete this release"
+msgstr ""
 
 #: src/components/activity/timeline/sentences.ts
 msgid "SABnzbd no longer has this job (removed from queue or history)"
@@ -9653,6 +9664,18 @@ msgid "The built-in release calendar could not be reached. It needs no setup, an
 msgstr "Der eingebaute Veröffentlichungskalender ist nicht erreichbar. Er braucht keine Einrichtung, und Comicarr versucht es bei der nächsten Aktualisierung erneut."
 
 #: src/components/activity/timeline/sentences.ts
+msgid "the collection could not be written to the library"
+msgstr ""
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the collection download failed"
+msgstr ""
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the collection is no longer in the torrent client"
+msgstr ""
+
+#: src/components/activity/timeline/sentences.ts
 msgid "the comic file wasn't found"
 msgstr "die Comic-Datei wurde nicht gefunden"
 
@@ -9663,6 +9686,10 @@ msgstr "Der Comic-Erscheinungsplan dieser Woche ist noch nicht verfügbar, daher
 #: src/components/releases/MyReleasesView.tsx
 msgid "The comics pull source hasn't published this week or can't be reached, and none of your series has a release date in it. Try Refresh releases later, or turn off Only my library to see this week's manga."
 msgstr "Die Quelle des Comic-Erscheinungsplans hat diese Woche nichts veröffentlicht oder ist nicht erreichbar, und keine deiner Serien hat dort ein Erscheinungsdatum. Versuche später Erscheinungen aktualisieren oder schalte Nur meine Bibliothek aus, um die Manga dieser Woche zu sehen."
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the completed torrent archives could not be copied for post-processing"
+msgstr ""
 
 #: src/lib/healthBand.ts
 msgid "the configured client cannot be verified after a restart"
@@ -9703,6 +9730,10 @@ msgstr "Dem Download-Client fehlen Host oder API-Schlüssel. Richte ihn in den E
 #: src/lib/healthBand.ts
 msgid "the download client is not configured"
 msgstr "der Download-Client ist nicht eingerichtet"
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the download did not verify against the tracked collection"
+msgstr ""
 
 #: src/lib/healthBand.ts
 msgid "the download directory is not reachable"
@@ -9860,6 +9891,10 @@ msgstr "die getaggte Datei konnte nicht in die Bibliothek kopiert werden"
 #: src/components/activity/timeline/sentences.ts
 msgid "the torrent client no longer has this torrent"
 msgstr "der Torrent-Client hat diesen Torrent nicht mehr"
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the torrent stalled"
+msgstr ""
 
 #: src/components/activity/timeline/sentences.ts
 msgid "the torrent's hash is invalid"
