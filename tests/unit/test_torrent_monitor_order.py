@@ -32,7 +32,8 @@ def _hash(number):
 
 
 class FakeQbittorrent:
-    def __init__(self):
+    def __init__(self, folder):
+        self.folder = folder
         self.progress = {}
         self.wrongly_finished = ()
         self.requests = 0
@@ -51,14 +52,18 @@ class FakeQbittorrent:
             raise self.list_error
         progress = {**self.progress, **{number: 1 for number in self.wrongly_finished if number != probed}}
         return [
-            {"hash": _hash(number), "progress": progress[number], "save_path": "/downloads", "name": str(number)}
+            {"hash": _hash(number), "progress": progress[number], "save_path": str(self.folder), "name": str(number)}
             for number in (probed, *waiting)
             if number in progress
         ]
 
     def torrents_files(self, torrent_hash):
         self.requests += 1
-        return [{"name": "%s.cbz" % torrent_hash}]
+        name = f"{torrent_hash}.cbz"
+        progress = self.progress[int(torrent_hash, 16)]
+        if progress == 1:
+            (self.folder / name).touch()
+        return [{"name": name, "progress": progress, "priority": 1}]
 
 
 class Monitor:
@@ -121,6 +126,7 @@ def monitor(tmp_path, monkeypatch):
         "config",
         SimpleNamespace(
             LOCAL_TORRENT_PP=True,
+            QBITTORRENT_FOLDER=str(tmp_path),
             QBITTORRENT_HOST="http://qbittorrent.test",
             QBITTORRENT_USERNAME="user",
             QBITTORRENT_PASSWORD="password",
@@ -130,7 +136,7 @@ def monitor(tmp_path, monkeypatch):
     for flag in ("use_rtorrent", "use_deluge", "use_transmission", "use_utorrent"):
         monkeypatch.setattr(ctx, flag, False, raising=False)
     monkeypatch.setattr(ctx, "use_qbittorrent", True, raising=False)
-    client = FakeQbittorrent()
+    client = FakeQbittorrent(tmp_path)
     running = Monitor(client)
     probe = torrent_monitor.probe
 

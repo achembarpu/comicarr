@@ -15,6 +15,7 @@ cover what ``qbittorrent-api`` actually sends and how the adapter reads it.
 
 import json
 import threading
+from base64 import b32encode
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -80,6 +81,9 @@ def _handler(state):
                 state.present = True
                 state.added = {k: v[0] for k, v in parse_qs(raw.decode()).items()}
                 return self._send(200, "Ok.")
+            if path.endswith("torrents/info"):
+                assert parse_qs(raw.decode())["hashes"] == [HASH.lower()]
+                return self._send(200, json.dumps([state.existing_entry]), "application/json")
             if path.endswith("torrents/properties"):
                 fields = parse_qs(raw.decode())
                 if not state.present or not fields.get("hash"):
@@ -166,6 +170,41 @@ def test_204_login_lets_grab_reach_torrents_add(webui, config, monkeypatch):
     assert info["hash"] == HASH
     assert info["label"] == "comics"
     assert info["name"] == "Absolute Wonder Woman 001.cbz"
+
+
+@pytest.mark.parametrize("magnet", [MAGNET, "magnet:?xt=urn:btih:" + b32encode(bytes.fromhex(HASH)).decode("ascii")])
+@pytest.mark.parametrize(
+    ("category", "save_path", "reusable"),
+    [
+        ("comics", "/downloads/", True),
+        ("music", "/downloads", False),
+        ("comics", "/another-folder", False),
+    ],
+)
+def test_existing_torrent_is_reused_only_for_the_same_destination(
+    webui, config, monkeypatch, category, save_path, reusable, magnet
+):
+    state, host = webui()
+    state.present = True
+    state.existing_entry = {"hash": HASH.lower(), "category": category, "save_path": save_path}
+    monkeypatch.setattr(
+        "comicarr.app.downloads.torrent_routing.qbittorrent_destination",
+        lambda _config, _comicid: SimpleNamespace(category="comics", savepath="/downloads"),
+    )
+    runtime.current().config.QBITTORRENT_LOADACTION = "force_start"
+    adapter = qbittorrent.TorrentClient()
+    assert adapter.connect(host, "user", "secret") is adapter
+
+    with patch.object(qbittorrent.time, "sleep", side_effect=AssertionError("must not wait")):
+        info = adapter.load_torrent(magnet)
+
+    assert info["status"] is reusable
+    assert not any(path.endswith(("torrents/add", "torrents/setForceStart")) for path in state.posts)
+    if reusable:
+        assert info["hash"] == HASH
+        assert info["folder"] == "/downloads"
+        assert info["label"] == "comics"
+        assert info["name"] == "Absolute Wonder Woman 001.cbz"
 
 
 def test_204_login_passes_connection_test(webui):

@@ -1896,15 +1896,13 @@ def _handle_torrent_monitor_result(item, snstat):
         )
         return None
 
-    if status == "SCRIPT ERROR":
-        logger.error(
-            "[DOWNLOADS-WORKER] auto-snatch script failed for issueid=%s: %s"
-            % (item.get("issueid"), snstat.get("error"))
-        )
+    if status in {"SCRIPT ERROR", "STAGING ERROR"}:
+        logger.error("[DOWNLOADS-WORKER] %s for issueid=%s: %s", status, item.get("issueid"), snstat.get("error"))
+        reason = "torrent_staging_error" if status == "STAGING ERROR" else "torrent_autosnatch_script_error"
         _record_monitor_trouble(
             ManualReview(
                 release_key=rkey,
-                reason="torrent_autosnatch_script_error",
+                reason=reason,
                 payload=payload,
                 issue_id=item.get("issueid"),
                 provider=item.get("provider"),
@@ -1994,7 +1992,8 @@ def _handle_torrent_monitor_result(item, snstat):
         return
 
     copied_path = snstat.get("copied_filepath")
-    payload.update({"nzb_name": os.path.basename(copied_path or ""), "nzb_folder": copied_path})
+    release_name = snstat.get("name") if snstat.get("client") == "qbittorrent" else None
+    payload.update({"nzb_name": os.path.basename(release_name or copied_path or ""), "nzb_folder": copied_path})
     try:
         existing = journal.read_one(rkey)
         downloader_type = (existing or {}).get("downloader_type") or item.get("clientmode") or "torrent"

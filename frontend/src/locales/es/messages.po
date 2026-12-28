@@ -2059,6 +2059,10 @@ msgstr "Comprobaciones automáticas de versiones y anuncios salientes."
 msgid "Automatically create series folders for imported files"
 msgstr "Crear carpetas de serie automáticamente para los archivos importados"
 
+#: src/components/settings/DownloadClientsTab.tsx
+msgid "Automatically import completed torrents"
+msgstr ""
+
 #: src/components/settings/MediaManagementTab.tsx
 msgid "Automatically import matching files from the Import Inbox. Turn off to review every file; suggested matches are kept."
 msgstr "Importa automáticamente los archivos coincidentes de la bandeja de importación. Desactívalo para revisar cada archivo; las coincidencias sugeridas se conservan."
@@ -2700,6 +2704,10 @@ msgstr "Comicarr puede empezar de cero o traer tus series, números e historial 
 #: src/pages/DiscoverPage.tsx
 msgid "Comicarr can suggest series you might enjoy based on the library you already track. Configure an AI provider in Settings to enable recommendations."
 msgstr "Comicarr puede sugerirte series que quizá te gusten según la biblioteca que ya sigues. Configura un proveedor de IA en Ajustes para activar las recomendaciones."
+
+#: src/components/settings/DownloadClientsTab.tsx
+msgid "Comicarr copies the finished archives from the shared save path before importing. Restart Comicarr after enabling this setting."
+msgstr ""
 
 #: src/components/series/SeriesFolder.tsx
 msgid "Comicarr could not change the folder. Try again."
@@ -9383,6 +9391,10 @@ msgstr "La lista de cómics de esta semana aún no está disponible, así que se
 #: src/components/releases/MyReleasesView.tsx
 msgid "The comics pull source hasn't published this week or can't be reached, and none of your series has a release date in it. Try Refresh releases later, or turn off Only my library to see this week's manga."
 msgstr "La fuente de la lista de cómics no ha publicado esta semana o no se puede acceder a ella, y ninguna de tus series tiene fecha de lanzamiento en ella. Prueba Actualizar lanzamientos más tarde o desactiva Solo mi biblioteca para ver el manga de esta semana."
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the completed torrent archives could not be copied for post-processing"
+msgstr ""
 
 #: src/lib/healthBand.ts
 msgid "the configured client cannot be verified after a restart"
