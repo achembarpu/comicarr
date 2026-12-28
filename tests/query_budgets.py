@@ -24,17 +24,17 @@ fix the loop instead.
 """
 
 BUDGETS = {
-    # GET /api/series: the Library page.
-    "library_list": 1,
+    # Library and both Wanted views read manga coverage in one extra query.
+    "library_list": 2,
     # GET /api/series/names: the command palette.
     "series_names": 1,
     # GET /api/series/{id}: series with provider override, issues, and for a
     # manga series its recorded volumes (one read, whatever the volume count).
     "series_detail": 3,
     # GET /api/wanted/series: wanted rows, search state, RSS pacing.
-    "wanted_by_series": 3,
+    "wanted_by_series": 4,
     # GET /api/wanted?comic_id=...&limit=50: one short page and its search state.
-    "wanted_issues": 2,
+    "wanted_issues": 3,
     # GET /api/dashboard/library: library totals grouped by content kind.
     "dashboard_library": 1,
     # GET /api/dashboard/activity: recent activity events.

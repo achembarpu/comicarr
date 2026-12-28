@@ -266,6 +266,9 @@ def recount_series_with_volumes():
     series is next refreshed, which can be days away; this corrects them on
     the first start after an upgrade. Returns how many series it recounted.
     """
+    from comicarr.app.downloads.recovery import release_settled_volume_chapters
+
+    release_settled_volume_chapters()
     rows = db.select_all(select(manga_volumes.c.ComicID).where(manga_volumes.c.Status.in_(sorted(COVERING))).distinct())
     for row in rows or ():
         recount_have(row["ComicID"])

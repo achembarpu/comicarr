@@ -42,7 +42,16 @@ from sqlalchemy import and_, or_, select
 
 from comicarr.app.attention import ManualReview, record
 from comicarr.app.core import db, logger, runtime
-from comicarr.app.core.tables import ddl_info, nzblog, pipeline_journal, snatched, storyarcs
+from comicarr.app.core.tables import (
+    comics,
+    ddl_info,
+    issues,
+    manga_volumes,
+    nzblog,
+    pipeline_journal,
+    snatched,
+    storyarcs,
+)
 from comicarr.app.downloads import journal, postprocessing, recovery_classify
 from comicarr.app.downloads.ddl_commands import DDLCommand, DDLCommandError
 from comicarr.app.downloads.pp_commands import PostProcessCommandError, configured_roots, validate_postprocess_item
@@ -649,6 +658,126 @@ def _anchor_shared_with_open_row(conn, rkey, row):
     return False
 
 
+def _matching_chapter(row, payload, comic_id):
+    from comicarr.app.series.queries import normalize_obligation_entity_type
+
+    return (
+        isinstance(payload, dict)
+        and normalize_obligation_entity_type(payload.get("mode")) not in {"annual", "story_arc"}
+        and payload.get("issueid") in (None, row.get("issueid"))
+        and payload.get("comicid") in (None, comic_id)
+    )
+
+
+def _verified_volume_chapters(conn, comic_id, candidates):
+    """Check one series roster and each relevant volume file once per pass."""
+    from comicarr.app.acquisition.evidence import has_verified_library_file
+    from comicarr.app.common.series_kind import manga_sql_clause
+    from comicarr.app.manga import coverage
+    from comicarr.app.manga.ledger import volume_numbers_match
+
+    active = conn.execute(
+        select(pipeline_journal.c.issueid, pipeline_journal.c.payload_json).where(
+            pipeline_journal.c.stage.in_(journal.OPEN_STAGES)
+        )
+    )
+    for issue_id, raw in active:
+        candidates.discard(issue_id or (journal.load_payload(raw) or {}).get("issueid"))
+    if not candidates:
+        return set()
+    directory = conn.scalar(
+        select(comics.c.ComicLocation).where(
+            comics.c.ComicID == comic_id,
+            manga_sql_clause(comics.c.ComicID, comics.c.ContentType, comics.c.ContentKindSetBy),
+        )
+    )
+    if not directory:
+        return set()
+    volumes = conn.execute(select(manga_volumes).where(manga_volumes.c.ComicID == comic_id)).mappings().all()
+    roster = (
+        conn.execute(
+            select(issues.c.IssueID, issues.c.ChapterNumber, issues.c.VolumeNumber).where(issues.c.ComicID == comic_id)
+        )
+        .mappings()
+        .all()
+    )
+    tagged = {chapter["IssueID"]: chapter["VolumeNumber"] for chapter in roster}
+    ranges = coverage.volume_ranges(roster, volumes)
+    verified = set()
+    for volume in volumes:
+        number = volume["VolumeNumber"]
+        entry = ranges.get(number)
+        if not entry or volume["Status"] != "Downloaded":
+            continue
+        members = candidates.intersection(entry["chapters"])
+        if not members or not has_verified_library_file(directory, volume["Location"]):
+            continue
+        # A manually supplied end only proves the full interval when the
+        # preceding boundary is known too. Never settle from interpolation.
+        previous = ranges.get(str(int(number) - 1))
+        bounded = entry["source"] == coverage.USER and (not previous or previous["source"] == coverage.USER)
+        for issue_id in members:
+            if bounded or volume_numbers_match(number, tagged[issue_id]):
+                verified.add(issue_id)
+    return verified
+
+
+def _release_volume_chapters(conn, comic_id, verified):
+    """Restore the same underlying state as a volume rescan. Keep user intent."""
+    from sqlalchemy import case
+
+    if not verified:
+        return 0
+    active = select(pipeline_journal.c.release_key).where(
+        pipeline_journal.c.issueid == issues.c.IssueID, pipeline_journal.c.stage.in_(journal.OPEN_STAGES)
+    )
+    result = conn.execute(
+        issues.update()
+        .where(
+            issues.c.ComicID == comic_id,
+            issues.c.IssueID.in_(verified),
+            issues.c.Status == "Snatched",
+            or_(issues.c.Location.is_(None), issues.c.Location == ""),
+            ~active.exists(),
+        )
+        .values(Status=case((issues.c.AcquisitionIntent == "wanted", "Wanted"), else_="Skipped"))
+    )
+    return result.rowcount
+
+
+def release_settled_volume_chapters(comic_id=None):
+    """Release stale chapter grabs without reopening or rewriting settled history."""
+    settled = or_(
+        pipeline_journal.c.stage == journal.CANCELLED,
+        and_(
+            pipeline_journal.c.stage.in_(journal.BAND_STAGES),
+            pipeline_journal.c.status.in_((journal.STATUS_IMPORTED, journal.STATUS_IGNORED)),
+        ),
+    )
+    stmt = (
+        select(issues.c.ComicID, pipeline_journal.c.issueid, pipeline_journal.c.payload_json)
+        .join(issues, issues.c.IssueID == pipeline_journal.c.issueid)
+        .where(
+            issues.c.Status == "Snatched",
+            settled,
+            issues.c.ComicID.in_(select(manga_volumes.c.ComicID).where(manga_volumes.c.Status == "Downloaded")),
+        )
+    )
+    if comic_id is not None:
+        stmt = stmt.where(issues.c.ComicID == comic_id)
+    candidates = {}
+    for row in db.select_all(stmt):
+        raw = row["payload_json"]
+        if _matching_chapter(row, journal.load_payload(raw) if raw else {}, row["ComicID"]):
+            candidates.setdefault(row["ComicID"], set()).add(row["issueid"])
+    released = 0
+    for series, ids in candidates.items():
+        with db.get_engine().begin() as conn:
+            verified = _verified_volume_chapters(conn, series, ids)
+            released += _release_volume_chapters(conn, series, verified)
+    return released
+
+
 def close_fulfilled_band_row(row, payload=None):
     """Close a band row parked for an operator whose work is provably DONE.
 
@@ -663,6 +792,10 @@ def close_fulfilled_band_row(row, payload=None):
     gone, row stamped `imported`) WITHOUT re-running the import: the file is
     already placed, and re-driving post-processing against a source folder that
     is legitimately gone is what parked several of these rows to begin with.
+
+    A stalled manga chapter import can also be fulfilled by its explicitly
+    listed volume. Verify that file and the series coverage before releasing
+    the stale Snatched status in the same transaction as the resolution.
 
     Deliberately stamps the R9 resolution rather than advancing the stage. The
     lattice is forward-only and `manual_review` (rank 55) sits ABOVE
@@ -681,7 +814,11 @@ def close_fulfilled_band_row(row, payload=None):
     """
     from comicarr.app.downloads._postprocess_completion import delete_anchor, obligation_already_fulfilled
 
-    if not obligation_already_fulfilled(row):
+    placed_issue = obligation_already_fulfilled(row)
+    if not placed_issue and (
+        row.get("stage") != journal.MANUAL_REVIEW
+        or row.get("fail_reason") != "recovery_attempts_exhausted:post_processing"
+    ):
         return False
     rkey = row.get("release_key")
     if not rkey:
@@ -689,8 +826,24 @@ def close_fulfilled_band_row(row, payload=None):
     if payload is None:
         payload = journal.load_payload(row.get("payload_json"))
     with db.get_engine().begin() as conn:
+        if not placed_issue:
+            comic_id = conn.scalar(
+                select(issues.c.ComicID).where(
+                    issues.c.IssueID == row.get("issueid"),
+                    issues.c.VolumeNumber.is_not(None),
+                    issues.c.Status == "Snatched",
+                    or_(issues.c.Location.is_(None), issues.c.Location == ""),
+                )
+            )
+            if not comic_id or not _matching_chapter(row, payload, comic_id):
+                return False
+            verified = _verified_volume_chapters(conn, comic_id, {row["issueid"]})
+            if not verified:
+                return False
         if not journal.stamp_resolution(rkey, journal.STATUS_IMPORTED, conn=conn):
             return False
+        if not placed_issue and not _release_volume_chapters(conn, comic_id, verified):
+            raise RuntimeError("The covered chapter changed during recovery")
         if not _anchor_shared_with_open_row(conn, rkey, row):
             delete_anchor(conn, row, payload)
         return True

@@ -85,3 +85,22 @@ def parse_in_series_context(filename, *, series=None, filenames=None, series_nam
     if context is None:
         context = folder_context(series, filenames or (filename,), issues)
     return parse_manga_filename(filename, series_name=series_name, **context)
+
+
+def is_numberless_single_volume_file(filename, release_title, series):
+    """Recognize the sole archive of a verified one-volume MangaDex edition."""
+    from comicarr.app.common.series_names import series_titles_match
+    from comicarr.app.manga import mangadex
+    from comicarr.app.search.packs import parse_numberless_single_volume_title
+
+    source_id = series.get("MangaDexID")
+    title = series["ComicName"]
+    year = series.get("ComicYear")
+    stem = os.path.splitext(os.path.basename(filename))[0]
+    if not source_id:
+        return False
+    if not parse_numberless_single_volume_title(stem, title, year) and not (
+        series_titles_match(stem, title) and parse_numberless_single_volume_title(release_title, title, year)
+    ):
+        return False
+    return mangadex.is_completed_single_volume(mangadex.get_manga_details(source_id))

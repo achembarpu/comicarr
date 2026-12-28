@@ -20,6 +20,7 @@
 
 import datetime
 import email.utils
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -28,8 +29,10 @@ from wsgiref.handlers import format_date_time
 from comicarr.app.common import configured as configured
 from comicarr.app.common import numbers as common_numbers
 from comicarr.app.common import series_kind
+from comicarr.app.common.series_names import series_titles_match
 from comicarr.app.core import logger, runtime
 from comicarr.app.library import filechecker
+from comicarr.app.manga.acquisition import booktype_bypasses_format_gates, normalize_manga_search_name
 from comicarr.app.search import _pack_membership, _release_title
 from comicarr.app.search._release_identity import generate_id
 from comicarr.app.search.diagnostics import log_evaluation, safe_provider_name
@@ -52,6 +55,11 @@ _REASON_DEFINITIONS = {
     "rejected.series_mismatch": ("Series title does not match", True, "rejected"),
     "rejected.alternate_series": ("Matched only an alternate series name", True, "rejected"),
     "rejected.book_type": ("Publication format does not match", True, "rejected"),
+    "rejected.unverified_collection": (
+        "Collection title does not establish which issues are included",
+        False,
+        "rejected",
+    ),
     "rejected.unparseable_title": ("Release title could not be parsed", True, "rejected"),
     "rejected.year_mismatch": ("Series year does not match", True, "rejected"),
     "rejected.volume_mismatch": ("Series volume does not match", True, "rejected"),
@@ -447,8 +455,11 @@ class EvaluationSession:
             # A manga volume pass searches "<series> v01", but the release
             # parses as the plain series name, so comparing against the query
             # would fail every result. Match against the real name instead.
-            match_name = is_info.get("manga_match_name") or ComicName
+            match_name = is_info.get("manga_match_name") or is_info.get("manga_query_name") or ComicName
             manga_volume_pass = bool(is_info.get("manga_match_name"))
+            manga_release = not manga_volume_pass and (
+                bool(is_info.get("manga_search")) or booktype_bypasses_format_gates(is_info["booktype"])
+            )
             nzbprov = is_info["nzbprov"]
             RSS = is_info["RSS"]
             UseFuzzy = is_info["UseFuzzy"]
@@ -498,6 +509,9 @@ class EvaluationSession:
         _digits = re.compile(r"\d")
 
         ComicTitle = entry["title"]
+        if manga_release:
+            match_name = normalize_manga_search_name(match_name)
+            ComicTitle = normalize_manga_search_name(ComicTitle)
         for subs in splitTitle:
             logger.fdebug("sub: %s" % subs)
             try:
@@ -597,7 +611,12 @@ class EvaluationSession:
                     logger.fdebug("Invalid date found. Unable to continue - skipping result. Error returned: %s" % e)
                     self._reject("invalid.pubdate_missing", cause=e)
 
-        if UseFuzzy == "1" or manga_volume_pass:
+        undated_manual_manga = (
+            manual
+            and is_info.get("manga_search")
+            and all(value in (None, "", "0000-00-00") for value in (StoreDate, IssueDate, digitaldate))
+        )
+        if UseFuzzy == "1" or manga_volume_pass or undated_manual_manga:
             if manga_volume_pass:
                 # The store-date comparison exists because a periodical's issue
                 # NUMBER recycles across runs -- #6 of a 2016 run and #6 of a
@@ -614,7 +633,7 @@ class EvaluationSession:
                     "[MANGA] Volume pass - the volume number identifies the book,"
                     " ignoring store date comparison entirely."
                 )
-            else:
+            elif not undated_manual_manga:
                 logger.fdebug("Year has been fuzzied for this series, ignoring store date comparison entirely.")
         else:
             if StoreDate is None or StoreDate == "0000-00-00":
@@ -770,17 +789,36 @@ class EvaluationSession:
 
         else:
             if pack is not True and allow_packs and "DDL" not in nzbprov:
-                from comicarr.app.manga.acquisition import booktype_bypasses_format_gates as _manga_bypass
-                from comicarr.app.search.packs import parse_pack_title, parse_series_pack_title
+                from comicarr.app.search.packs import (
+                    parse_numberless_single_volume_title,
+                    parse_pack_title,
+                    parse_series_pack_title,
+                    parse_single_volume_title,
+                )
 
                 detected_pack = parse_pack_title(ComicTitle)
+                if detected_pack is None and is_info.get("manga_chapter_volume_pass"):
+                    detected_pack = parse_single_volume_title(ComicTitle)
+                if detected_pack is None and is_info.get("manga_single_volume"):
+                    detected_pack = parse_numberless_single_volume_title(ComicTitle, match_name, SeriesYear)
                 if detected_pack is not None and detected_pack["kind"] == "volume":
-                    volume_ok = booktype in ("TPB", "HC", "GN", "TPB/GN/HC/One-Shot") or _manga_bypass(booktype)
+                    volume_ok = booktype in ("TPB", "HC", "GN", "TPB/GN/HC/One-Shot") or manga_release
                     if not volume_ok:
                         detected_pack = None
-                if detected_pack is None and _manga_bypass(booktype):
+                if detected_pack is None and manga_release:
                     detected_pack = parse_series_pack_title(ComicTitle)
+            if detected_pack is None and allow_packs:
+                from comicarr.app.search.packs import collection_series_name
+
+                collection = collection_series_name(ComicTitle)
+                if collection and series_titles_match(collection, match_name):
+                    self._reject("rejected.unverified_collection")
             if detected_pack is not None:
+                pack_series = detected_pack["series"]
+                if manga_release:
+                    if not series_titles_match(pack_series, match_name, creator=is_info.get("manga_creator")):
+                        self._reject("rejected.series_mismatch")
+                    pack_series = match_name
                 logger.fdebug(
                     "[PACK-DETECT] %s detected as a multi-%s release covering %s"
                     % (ComicTitle, detected_pack["kind"], detected_pack["issues"])
@@ -788,19 +826,20 @@ class EvaluationSession:
                 pack = True
                 entry["pack"] = True
                 entry["issues"] = detected_pack["issues"]
-                entry["series"] = detected_pack["series"]
+                entry["series"] = pack_series
                 entry["year"] = detected_pack["year"]
                 if "filename" not in entry:
                     entry["filename"] = entry["title"]
-                ffc = filechecker.FileChecker()
-                dnr = ffc.dynamic_replace(detected_pack["series"])
+                dynamic_name = None
+                if not manga_release:
+                    dynamic_name = filechecker.FileChecker().dynamic_replace(pack_series)["mod_seriesname"]
                 parsed_comic = {
                     "booktype": detected_pack["booktype"],
                     "comicfilename": entry["title"],
-                    "series_name": detected_pack["series"],
-                    "series_name_decoded": detected_pack["series"],
+                    "series_name": pack_series,
+                    "series_name_decoded": pack_series,
                     "issueid": None,
-                    "dynamic_name": dnr["mod_seriesname"],
+                    "dynamic_name": dynamic_name,
                     "issues": detected_pack["issues"],
                     "series_volume": None,
                     "alt_series": None,
@@ -813,6 +852,28 @@ class EvaluationSession:
                     "comiclocation": None,
                     "parse_status": "success",
                 }
+            elif manga_release:
+                from comicarr.app.manga.manga_parser import VALID_EXTENSIONS, parse_manga_filename
+                from comicarr.app.search.packs import pack_shaped
+
+                if not allow_packs and pack_shaped(ComicTitle):
+                    self._reject("rejected.unparseable_title")
+
+                # Provider titles often omit the archive extension. Never infer
+                # a name from the target when parsing an indexer result.
+                title = ComicTitle
+                if os.path.splitext(title)[1].lower() not in VALID_EXTENSIONS:
+                    title += ".cbz"
+                release = parse_manga_filename(title, bare_number_mode="chapters")
+                if release is None:
+                    self._reject("rejected.unparseable_title")
+                if not series_titles_match(release["series_name"], match_name, creator=is_info.get("manga_creator")):
+                    self._reject("rejected.series_mismatch")
+                chapter = release["chapter_number"]
+                if chapter is None or configured.issuedigits(format(chapter, "g")) != intIss:
+                    self._reject("rejected.issue_mismatch")
+                number = format(chapter, "g")
+                parsed_comic = {"booktype": "Manga", "issue_number": number, "series_volume": None, "issue_year": None}
             else:
                 p_comic = filechecker.FileChecker(file=ComicTitle, watchcomic=match_name)
                 parsed_comic = p_comic.listFiles()
@@ -832,12 +893,9 @@ class EvaluationSession:
             "booktype: %s / parsed_booktype: %s [ignore_booktype: %s]"
             % (booktype, parsed_comic["booktype"], ignore_booktype)
         )
-        from comicarr.app.manga.acquisition import booktype_bypasses_format_gates
-
-        manga_booktype = booktype_bypasses_format_gates(booktype) or booktype_bypasses_format_gates(
-            parsed_comic.get("booktype")
-        )
-        if parsed_comic["parse_status"] == "success" and (
+        if manga_release:
+            filecomic = {"process_status": "match", "justthedigits": parsed_comic["issue_number"], "booktype": "Manga"}
+        elif parsed_comic["parse_status"] == "success" and (
             all([booktype is None, parsed_comic["booktype"] == "issue"])
             or all([booktype == "Print", parsed_comic["booktype"] == "issue"])
             or all(
@@ -846,7 +904,8 @@ class EvaluationSession:
                     any([parsed_comic["booktype"] == "issue", "One-Shot" in parsed_comic["booktype"]]),
                 ]
             )
-            or manga_booktype
+            or booktype_bypasses_format_gates(booktype)
+            or booktype_bypasses_format_gates(parsed_comic.get("booktype"))
             or all([booktype != parsed_comic["booktype"], ignore_booktype is True])
             or self._override_reason == "rejected.book_type"
             or re.sub("None", "issue", str(booktype)) in parsed_comic["booktype"]
@@ -894,7 +953,7 @@ class EvaluationSession:
         vers4vol = "no"
         versionfound = "no"
 
-        if ComicVersion:
+        if ComicVersion and not manga_release:
             ComVersChk = re.sub("[^0-9]", "", ComicVersion)
             if ComVersChk == "" or ComVersChk == "1":
                 ComVersChk = 0
@@ -976,7 +1035,7 @@ class EvaluationSession:
                 "Series Year not provided but Series Volume detected of %s. Bypassing Year Match." % fndcomicversion
             )
             yearmatch = True
-        elif ComVersChk == 0 and parsed_comic["issue_year"] is None:
+        elif manga_release or (ComVersChk == 0 and parsed_comic["issue_year"] is None):
             logger.fdebug(
                 "Series version detected as V1 (only series in existance with that title). Bypassing Year/Volume check"
             )
@@ -1044,7 +1103,7 @@ class EvaluationSession:
             self._reject("rejected.year_mismatch")
 
         annualize = False
-        if "annual" in ComicName.lower():
+        if not manga_release and "annual" in ComicName.lower():
             logger.fdebug("IssueID of : %s This is an annual...let's adjust." % IssueID)
             annualize = True
 
@@ -1311,7 +1370,8 @@ class EvaluationSession:
                     # "<series> 005" and "<series> v05 c005" are chapters; a volume has no issue number.
                     self._reject("rejected.issue_mismatch")
                 if (
-                    all([intIss is not None, comintIss is not None])
+                    manga_release
+                    or all([intIss is not None, comintIss is not None])
                     and int(intIss) == int(comintIss)
                     or (
                         any(
