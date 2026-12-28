@@ -770,14 +770,16 @@ export default function SeriesDetailPage() {
       ? t`Ended`
       : t`Continuing`;
 
-  const undatedMangaWanted = isManga
-    ? allIssues.filter(
-        (issue) =>
-          issue.eligibilityReason === "missing_date" &&
-          issue.rawAcquisitionIntent === "wanted",
-      ).length
-    : 0;
-  const reviewableMissing = (summary?.eligible ?? wanted) + undatedMangaWanted;
+  const undatedCatalogWanted =
+    isManga || comic.MetadataSource === "openlibrary"
+      ? allIssues.filter(
+          (issue) =>
+            issue.eligibilityReason === "missing_date" &&
+            issue.rawAcquisitionIntent === "wanted",
+        ).length
+      : 0;
+  const reviewableMissing =
+    (summary?.eligible ?? wanted) + undatedCatalogWanted;
   const startMissingReview = (unfiltered: boolean) => {
     if (!comicId) return;
     void startReview(

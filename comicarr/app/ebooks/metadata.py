@@ -79,11 +79,11 @@ def _get(path, params=None):
     return result
 
 
-def _author_names(doc):
+def author_names(doc):
     return _strings(doc.get("author_name"), 8)
 
 
-def _work_docs(params):
+def work_docs(params):
     docs = _get("/search.json", params).get("docs", [])
     if not isinstance(docs, list):
         raise requests.RequestException("Open Library returned unexpected search results.")
@@ -111,12 +111,12 @@ def search(query, author=""):
         {
             "id": doc["key"].rsplit("/", 1)[-1],
             "title": doc["title"],
-            "authors": _author_names(doc),
+            "authors": author_names(doc),
             "year": doc.get("first_publish_year"),
             "cover": f"https://covers.openlibrary.org/b/id/{doc['cover_i']}-M.jpg" if doc.get("cover_i") else None,
             "edition": edition,
         }
-        for doc in _work_docs(params)
+        for doc in work_docs(params)
         if isinstance(doc.get("key"), str)
         and WORK_ID.fullmatch(doc["key"].rsplit("/", 1)[-1])
         and isinstance(doc.get("title"), str)
@@ -157,20 +157,28 @@ def editions(work_id):
     return [edition for value in values[:50] if (edition := edition_record(value))]
 
 
+def linked_edition_document(work_id, edition_id):
+    """Fetch an edition only when the catalog links it to the requested work."""
+    if not WORK_ID.fullmatch(work_id) or not EDITION_ID.fullmatch(edition_id):
+        raise ValueError("Invalid Open Library work or edition identifier.")
+    value = _get(f"/books/{edition_id}.json")
+    links = value.get("works")
+    if not isinstance(links, list) or not any(
+        isinstance(link, dict) and link.get("key") == f"/works/{work_id}" for link in links
+    ):
+        raise ValueError("The edition does not belong to this work.")
+    return value
+
+
 def lookup(work_id, edition_id=None):
     work = _get(f"/works/{work_id}.json")
     if not isinstance(work.get("title"), str) or not work["title"].strip():
         raise requests.RequestException("Open Library returned an invalid work title.")
-    docs = _work_docs({"q": f"key:/works/{work_id}", "fields": "key,author_name", "limit": 1})
-    authors = next((_author_names(doc) for doc in docs if doc.get("key") in (work_id, f"/works/{work_id}")), [])
+    docs = work_docs({"q": f"key:/works/{work_id}", "fields": "key,author_name", "limit": 1})
+    authors = next((author_names(doc) for doc in docs if doc.get("key") in (work_id, f"/works/{work_id}")), [])
     preferred = None
     if edition_id:
-        value = _get(f"/books/{edition_id}.json")
-        links = value.get("works")
-        if not isinstance(links, list) or not any(
-            isinstance(link, dict) and link.get("key") == f"/works/{work_id}" for link in links
-        ):
-            raise ValueError("The edition does not belong to this work.")
+        value = linked_edition_document(work_id, edition_id)
         preferred = edition_record(value)
         if preferred is None or preferred["id"] != edition_id:
             raise requests.RequestException("Open Library returned invalid edition metadata.")
