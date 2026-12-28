@@ -178,6 +178,7 @@ export default function EbooksPage() {
                 <ErrorDisplay
                   error={books.error}
                   onRetry={() => void books.refetch()}
+                  isRetrying={books.isFetching}
                 />
               )}
               {books.isPending && (
@@ -274,6 +275,7 @@ function Discover() {
         <ErrorDisplay
           error={results.error}
           onRetry={() => void results.refetch()}
+          isRetrying={results.isFetching}
         />
       )}
       {results.data?.length === 0 && (
@@ -384,6 +386,7 @@ function DiscoveryBook({ work, added }: { work: Work; added: boolean }) {
           <ErrorDisplay
             error={editions.error}
             onRetry={() => void editions.refetch()}
+            isRetrying={editions.isFetching}
           />
         )}
         {add.error && <ErrorDisplay error={add.error} />}
@@ -692,6 +695,7 @@ function EbookSettings() {
       <ErrorDisplay
         error={settings.error}
         onRetry={() => void settings.refetch()}
+        isRetrying={settings.isFetching}
       />
     );
   if (!settings.data)
