@@ -57,6 +57,9 @@ const REASON_LEXICON = (): Record<string, string> => ({
   recovery_attempts_exhausted: t`post-processing could not finish after several restarts`,
   torrent_monitor_item_rejected: t`torrent monitor hit an unexpected error on this download`,
   nzb_monitor_item_rejected: t`NZB monitor hit an unexpected error on this download`,
+  collection_download_missing: t`the collection is no longer in the torrent client`,
+  collection_coverage_failed: t`the download did not verify against the tracked collection`,
+  collection_storage_unavailable: t`the collection could not be written to the library`,
   torrent_monitor_unreachable: t`torrent client was unreachable while the download was still in progress`,
   torrent_autosnatch_script_error: t`the auto-snatch script failed while retrieving a completed torrent`,
   // Download failures Comicarr handles itself, so they never reach Needs you.

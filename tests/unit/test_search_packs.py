@@ -211,3 +211,18 @@ class TestYearExtraction:
     def test_year_absent(self):
         result = parse_pack_title("Berserk Volumes 1-41 (Digital)")
         assert result["year"] is None
+
+
+def test_collection_range_uses_only_an_explicit_unambiguous_bracket():
+    from comicarr.app.search.packs import parse_collection_range, parse_pack_title
+
+    title = "Example.Series.[1-12].[.cbz].[X0.]"
+    assert parse_pack_title(title) is None
+    assert parse_collection_range(title) == {"series": "Example.Series", "issues": "1-12", "kind": "issue"}
+    for uncertain in (
+        "Example Series (1986-1987)",
+        "Example Series [1-12] sequel",
+        "Example Series [1-6] [7-12]",
+        "Example Series [1-12)",
+    ):
+        assert parse_collection_range(uncertain) is None

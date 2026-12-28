@@ -24,11 +24,12 @@ from uuid import uuid4
 
 from sqlalchemy import delete, select, update
 
+from comicarr.app.common import publication
 from comicarr.app.common.library_roots import configured_library_roots
 from comicarr.app.common.series_names import identity_words
 from comicarr.app.core import db, runtime
 from comicarr.app.core.tables import ebook_covers, ebook_editions, ebook_jobs, ebook_settings, ebooks
-from comicarr.app.ebooks import artwork, descriptor, epub, metadata, publication
+from comicarr.app.ebooks import artwork, descriptor, epub, metadata
 
 _GUARD = Lock()
 _ACTIVE_BOOKS = set()

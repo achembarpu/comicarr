@@ -34,8 +34,8 @@ ownership check.
 
 ## Pack releases
 
-Turn on **Allow packs** under a series' search options and Comicarr will match
-multi-issue and multi-volume releases, which otherwise get discarded for
+Comicarr matches multi-issue and multi-volume releases by default. Turn off
+**Allow packs** in a series' search options to exclude releases that are
 carrying no single issue number. `Solo Leveling v01-14` and
 `Invincible #001-144` both qualify. Comicarr checks the pack against what the
 series is still missing, and grabbing it marks every issue it covers as
@@ -50,6 +50,22 @@ of an issue-tracked comic. On manga series, Comicarr also recognizes numberless
 complete-series releases such as `Solo Leveling (2021-2026) (Digital)` and
 treats them as covering every issue you do not already have, leaving out any
 issue published after the pack's own year span.
+
+### Complete comic collections
+
+For a series with a full numbered issue list, mark an unowned album **Wanted**.
+Open the series actions and select **Browse releases** or **Review missing**,
+then **Grab** a collection candidate. Browse also tries one alternate title
+when the series has one configured or uses an “Adventures of” title. This path uses a
+Torznab indexer and qBittorrent with post-processing enabled and its save
+folder mapped and readable by Comicarr.
+
+Comicarr checks the completed torrent against the tracked album list. It copies
+matching CBZ, CBR, and PDF files into the library and packages recognized
+folders of JPEG, PNG, or WebP pages as CBZ. Existing holdings and the files
+qBittorrent seeds are preserved. If a pack is missing an album or contains
+conflicting evidence, Comicarr leaves the library holdings as they were and
+records the reason in Activity. Use **Browse releases** to try another result.
 
 ## Logging verbosity
 

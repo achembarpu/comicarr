@@ -497,7 +497,7 @@ export default function SeriesDetailPage() {
     summary?.completionPercent ??
     (total > 0 ? Math.round((have / total) * 100) : 0);
   const isPaused = comic.Status?.toLowerCase() === "paused";
-  const allowPacks = comic.AllowPacks === 1 || comic.AllowPacks === "1";
+  const allowPacks = [undefined, null, "", 1, "1"].includes(comic.AllowPacks);
   const ignoreType = Boolean(comic.IgnoreType);
   const coverSrc = seriesCoverSrc(comic.ComicID);
 
@@ -770,16 +770,16 @@ export default function SeriesDetailPage() {
       ? t`Ended`
       : t`Continuing`;
 
-  const undatedCatalogWanted =
-    isManga || comic.MetadataSource === "openlibrary"
-      ? allIssues.filter(
-          (issue) =>
-            issue.eligibilityReason === "missing_date" &&
-            issue.rawAcquisitionIntent === "wanted",
-        ).length
-      : 0;
+  const undatedWanted = allIssues.filter(
+    (issue) =>
+      issue.eligibilityReason === "missing_date" &&
+      issue.rawAcquisitionIntent === "wanted",
+  ).length;
   const reviewableMissing =
-    (summary?.eligible ?? wanted) + undatedCatalogWanted;
+    (summary?.eligible ?? wanted) +
+    (isManga || comic.MetadataSource === "openlibrary" || allowPacks
+      ? undatedWanted
+      : 0);
   const startMissingReview = (unfiltered: boolean) => {
     if (!comicId) return;
     void startReview(

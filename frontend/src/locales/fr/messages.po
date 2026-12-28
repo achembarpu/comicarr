@@ -9640,6 +9640,14 @@ msgid "The built-in release calendar could not be reached. It needs no setup, an
 msgstr "Le calendrier des sorties intégré est injoignable. Il ne demande aucune configuration, et Comicarr réessaie à la prochaine actualisation."
 
 #: src/components/activity/timeline/sentences.ts
+msgid "the collection could not be written to the library"
+msgstr ""
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the collection is no longer in the torrent client"
+msgstr ""
+
+#: src/components/activity/timeline/sentences.ts
 msgid "the comic file wasn't found"
 msgstr "le fichier du comic est introuvable"
 
@@ -9690,6 +9698,10 @@ msgstr "Il manque l’hôte ou la clé d’API du client de téléchargement. Te
 #: src/lib/healthBand.ts
 msgid "the download client is not configured"
 msgstr "le client de téléchargement n’est pas configuré"
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the download did not verify against the tracked collection"
+msgstr ""
 
 #: src/lib/healthBand.ts
 msgid "the download directory is not reachable"
