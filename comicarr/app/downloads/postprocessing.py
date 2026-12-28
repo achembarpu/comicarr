@@ -143,6 +143,12 @@ def _handle_failed_download(item):
     if runtime.current().config.FAILED_DOWNLOAD_HANDLING is not True:
         logger.warn("[POST-PROCESSING] Failed Download Handling is not enabled. Leaving Failed Download as-is.")
         return _Execution(FAILED, fail_reason=service.terminalize_unhandled_failed_download(item))
+    if getattr(runtime.current().config, "FAILED_AUTO", False) and item.get("journal_release_key"):
+        from comicarr.app.downloads.failed import retry_acquisition
+
+        row = journal.read_one(item["journal_release_key"])
+        if row and row.get("downloader_type") == "sabnzbd" and retry_acquisition(row, "sab_release_failed"):
+            return _Execution(FAILED, fail_reason="sab_release_failed")
     logger.info("[POST-PROCESSING] Initiating Failed Download handling for this download.")
     message = service.run_failed_processor(item)
     mode = _mode(message)
@@ -193,6 +199,29 @@ def _execute(item):
         if item.get("failed"):
             return None
         return _ran(_run_processor(item))
+    if not item.get("failed") and item.get("journal_release_key"):
+        from comicarr.app.downloads import collections
+
+        row = journal.read_one(item["journal_release_key"])
+        if row and row.get("downloader_type") == "sabnzbd" and collections.enabled(runtime.current().config, "newznab"):
+            payload = journal.load_payload(row.get("payload_json"))
+            comic_id = payload.get("comicid")
+            if comic_id and (
+                payload.get("collection_fingerprint")
+                or (str(comic_id).startswith("gcd-") and collections.tracked_collection(comic_id))
+            ):
+                try:
+                    collections.import_sab_download(row, payload, item["nzb_folder"])
+                except (collections.CollectionError, PostProcessCommandError) as error:
+                    from comicarr.app.downloads.failed import retry_acquisition
+
+                    if getattr(runtime.current().config, "FAILED_AUTO", False) and retry_acquisition(
+                        row, "sab_release_failed"
+                    ):
+                        return _Execution(FAILED, fail_reason="sab_release_failed")
+                    _quarantine(dict(item, fail_detail=str(error)), "collection_coverage_failed", row["release_key"])
+                    return _Execution(FAILED, fail_reason="collection_coverage_failed")
+                return _Execution(COMPLETED)
     return _post_process(item)
 
 

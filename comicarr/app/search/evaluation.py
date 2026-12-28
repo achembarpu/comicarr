@@ -60,6 +60,7 @@ _REASON_DEFINITIONS = {
     "rejected.series_mismatch": ("Series title does not match", True, "rejected"),
     "rejected.alternate_series": ("Matched only an alternate series name", True, "rejected"),
     "rejected.book_type": ("Publication format does not match", True, "rejected"),
+    "rejected.no_seeders": ("The indexer reports no seeders", False, "rejected"),
     "rejected.unverified_collection": (
         "Collection title does not establish which issues are included",
         False,
@@ -424,6 +425,12 @@ class EvaluationSession:
         """Evaluate one raw provider entry without exposing provider secrets."""
 
         candidate = self._normalized_candidate(entry, is_info)
+        if (
+            (is_info or {}).get("skip_unseeded")
+            and candidate["source_kind"] == "torrent"
+            and candidate["metrics"].get("seeders") == 0
+        ):
+            return ReleaseCandidateEvaluation(candidate, self._verdict("rejected.no_seeders"))
         reconstruction_hint = self._reconstruction_hint(entry, is_info)
         try:
             accepted = self._match_entry(entry, is_info)
@@ -485,14 +492,17 @@ class EvaluationSession:
         if not labeled and not (
             numbered
             and numbered["kind"] in {"issue", "volume"}
-            and any(series_titles_match(numbered["series"], name) for name in names)
+            and any(
+                series_titles_match(re.sub(r"\s+digital\s+rips?$", "", numbered["series"], flags=re.I), name)
+                for name in names
+            )
         ):
             return None, None
 
         provider = info["provider_stat"]
         tracked = (
             collections.tracked_collection(info["ComicID"])
-            if info.get("verify_collection") and provider["type"] == "torznab"
+            if info.get("verify_collection") and provider["type"] in {"torznab", "newznab"}
             else None
         )
         if tracked is None:
@@ -1206,6 +1216,19 @@ class EvaluationSession:
         elif UseFuzzy == "1":
             yearmatch = True
 
+        if not yearmatch and str(ComicID or "").startswith("gcd-"):
+            # GCD keeps the cover and on-sale timelines independently.
+            # A January issue can already be on the shelves in the fall.
+            named_year = parsed_comic.get("issue_year")
+            for date in (is_info.get("IssueDate"), is_info.get("StoreDate")):
+                date = str(date or "")
+                if not date[:4].isdigit() or date.startswith("0000"):
+                    continue
+                year, month = int(date[:4]), date[5:7]
+                cover_year = year + 1 if month in {"10", "11", "12"} else year
+                if named_year in {str(year), str(cover_year)}:
+                    yearmatch = True
+                    break
         if yearmatch is False and pack is False:
             self._reject("rejected.year_mismatch")
 

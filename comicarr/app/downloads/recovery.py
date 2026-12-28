@@ -765,7 +765,11 @@ def _resolve_row(snapshot_row, probes=None):
         )
         return "reserved-manual-review"
 
-    if cur_stage == journal.SNATCHED and payload.get("collection_fingerprint"):
+    if (
+        cur_stage == journal.SNATCHED
+        and payload.get("collection_fingerprint")
+        and row.get("downloader_type") == "qbittorrent"
+    ):
         _kind, item = _resume_item_from_row(row, payload)
         runtime.current().snatched_queue.put(item)
         return "collection-monitor-enqueued"
@@ -816,6 +820,12 @@ def _resolve_row(snapshot_row, probes=None):
     # rejected completion that an operator may still retry.
     details = recovery_classify.classify_details(row, probes=probes, payload=payload, keep_history=True)
     verdict = details.get("verdict")
+
+    if details.get("raw_state") == "failed_in_sab" and getattr(runtime.current().config, "FAILED_AUTO", False):
+        from comicarr.app.downloads.failed import retry_acquisition
+
+        if retry_acquisition(row, "sab_release_failed"):
+            return "sab-failed-researching"
 
     if details.get("raw_state") == "failed_no_auto_handling":
         terminalize_failed_completion(row, payload, details)

@@ -505,7 +505,7 @@ def _nzstat_to_raw(nzstat):
     if status == "file not found":
         return "unplaced"
     if status == "failed_in_sab":
-        return "absent"
+        return "failed_in_sab"
     return "unreachable"
 
 
@@ -727,6 +727,9 @@ def classify_details(row, probes=None, payload=None, keep_history=False):
             "[RECOVERY-CLASSIFY] %s -> UNKNOWN (downloader API unreachable / "
             "transient) — journal stage left unchanged." % rkey
         )
+        return details
+    if raw_state == "failed_in_sab":
+        details["verdict"] = GONE
         return details
     if raw_state == "failed_no_auto_handling":
         logger.warn("[RECOVERY-CLASSIFY] %s -> failed_no_auto_handling (SAB failed, auto-handling off)" % rkey)

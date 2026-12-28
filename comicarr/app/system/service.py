@@ -514,6 +514,11 @@ def update_config(ctx, key_values):
         if isinstance(nzb_downloader, bool) or not isinstance(nzb_downloader, int) or not 0 <= nzb_downloader <= 3:
             return {"success": False, "error": "NZB_DOWNLOADER must be an integer between 0 and 3"}
 
+    if "TORRENT_STALL_MINUTES" in filtered:
+        minutes = filtered["TORRENT_STALL_MINUTES"]
+        if type(minutes) is not int or not (minutes == 0 or 5 <= minutes <= 1440):
+            return {"success": False, "error": "TORRENT_STALL_MINUTES must be 0 or an integer from 5 to 1440"}
+
     if "TORRENT_DOWNLOADER" in filtered:
         torrent_downloader = filtered["TORRENT_DOWNLOADER"]
         if (
