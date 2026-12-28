@@ -1,3 +1,4 @@
+import AddEbook from "@/components/ebooks/AddEbook";
 import { ph, plural, t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { Fragment, useState } from "react";
@@ -55,11 +56,11 @@ function CoverThumbnail({ comic }: { comic: SearchResult }) {
 
 interface SearchResultsTableProps {
   results: SearchResult[];
-  contentType: ContentType;
+  contentType: ContentType | "ebook";
 }
 
 /**
- * v2 "Add a series" results: cover, title, one meta line, and one action.
+ * Library search results: cover, title, one meta line, and one action.
  * A series already in the library links to it instead of offering Add.
  */
 export default function SearchResultsTable({
@@ -81,9 +82,10 @@ export default function SearchResultsTable({
         const count = knownCount(comic.issues ?? comic.count_of_issues);
         const year = knownYear(comic.comicyear);
         const publisher =
-          comic.publisher && comic.publisher !== "Unknown"
+          comic.ebook?.authors.join(", ") ??
+          (comic.publisher && comic.publisher !== "Unknown"
             ? comic.publisher
-            : null;
+            : null);
         const meta = [
           publisher,
           year,
@@ -145,7 +147,11 @@ export default function SearchResultsTable({
                     </Trans>
                   </span>
                   <Link
-                    to={`/library/${libraryId}`}
+                    to={
+                      contentType === "ebook"
+                        ? `/ebooks/${libraryId}`
+                        : `/library/${libraryId}`
+                    }
                     aria-label={t`Open ${ph({ name: comic.name })}`}
                     className="inline-flex items-center gap-0.5 text-[13px] font-medium text-foreground hover:text-foreground-2"
                   >
@@ -153,6 +159,13 @@ export default function SearchResultsTable({
                     <ChevronRight className="size-3.5 text-muted-foreground" />
                   </Link>
                 </>
+              ) : contentType === "ebook" ? (
+                comic.ebook && (
+                  <AddEbook
+                    key={comic.id + (comic.ebook.edition?.id ?? "")}
+                    work={comic.ebook}
+                  />
+                )
               ) : (
                 <SearchAddButton comic={comic} contentType={contentType} />
               )}

@@ -1,3 +1,5 @@
+import { useDebounce } from "@/hooks/use-debounce";
+import { useEbooks } from "@/hooks/useEbooks";
 import { ph, t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import {
@@ -44,7 +46,7 @@ const PAGES = (): {
 
 interface Item {
   id: string;
-  section: "Series" | "Actions" | "Go to";
+  section: "Series" | "Ebooks" | "Actions" | "Go to";
   label: string;
   to: string;
   icon: ReactNode;
@@ -73,6 +75,11 @@ export default function CommandPalette() {
     return () => window.removeEventListener(OPEN_PALETTE_EVENT, onOpen);
   }, []);
 
+  const term = useDebounce(query.trim(), 200);
+  const { data: books } = useEbooks(
+    new URLSearchParams({ q: term, limit: String(SERIES_LIMIT) }),
+    open && !!term && term === query.trim(),
+  );
   const items = useMemo<Item[]>(() => {
     const needle = query.trim().toLowerCase();
     const matches = needle
@@ -105,6 +112,21 @@ export default function CommandPalette() {
         ) : undefined,
     }));
 
+    const bookItems: Item[] =
+      term === query.trim()
+        ? (books?.items ?? []).map((book) => ({
+            id: "ebook:" + book.id,
+            section: "Ebooks",
+            label: book.title,
+            to: "/ebooks/" + book.id,
+            icon: <BookOpen />,
+            meta: (
+              <span className="mono-meta max-w-[40%] truncate">
+                {book.authors.join(", ")}
+              </span>
+            ),
+          }))
+        : [];
     const actions: Item[] = needle
       ? [
           {
@@ -113,6 +135,13 @@ export default function CommandPalette() {
             label: t`Add a series matching “${ph({ query: query.trim() })}”`,
             to: `/search?q=${encodeURIComponent(query.trim())}&page=1`,
             icon: <Plus />,
+          },
+          {
+            id: "add-ebook",
+            section: "Actions",
+            label: t`Search ebooks for “${ph({ query: query.trim() })}”`,
+            to: "/search?type=ebook&q=" + encodeURIComponent(query.trim()),
+            icon: <BookOpen />,
           },
         ]
       : [
@@ -136,8 +165,8 @@ export default function CommandPalette() {
         meta: <Kbd className="font-mono text-[10px]">{p.kbd}</Kbd>,
       }));
 
-    return [...seriesItems, ...actions, ...pages];
-  }, [query, series]);
+    return [...seriesItems, ...bookItems, ...actions, ...pages];
+  }, [query, series, books, term]);
 
   // Series are the first rows, so until they load a typed query has no default.
   const loadingSeries = isLoading && query.trim() !== "";
@@ -181,6 +210,7 @@ export default function CommandPalette() {
           <div className="flex items-center gap-3 border-b border-border-subtle px-4 py-3">
             <Search className="size-4 shrink-0 text-muted-foreground" />
             <input
+              maxLength={250}
               autoFocus
               value={query}
               onChange={(e) => {
@@ -188,7 +218,7 @@ export default function CommandPalette() {
                 setActiveId(null);
               }}
               onKeyDown={onKeyDown}
-              placeholder={t`Find a series, run an action, or go to a page`}
+              placeholder={t`Find a series or ebook, run an action, or go to a page`}
               aria-label={t`Command palette search`}
               role="combobox"
               aria-expanded="true"
@@ -276,7 +306,7 @@ function PaletteRow({
           role="presentation"
           className={`px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.04em] text-muted-foreground ${index === 0 ? "pt-1.5" : "pt-3"}`}
         >
-          {item.section}
+          {item.section === "Ebooks" ? t`Ebooks` : item.section}
         </li>
       )}
       <li

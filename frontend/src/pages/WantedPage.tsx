@@ -6,7 +6,7 @@ import { useCallback, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { RefreshCw, Search, SlidersHorizontal } from "lucide-react";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   useWanted,
   useForceSearch,
@@ -218,6 +218,7 @@ export default function WantedPage() {
     <PageShell scroll="own">
       <PageHeader
         title={t`Wanted`}
+        className="max-md:px-4 max-md:flex-wrap"
         meta={
           view === "series"
             ? seriesTotals
@@ -232,6 +233,15 @@ export default function WantedPage() {
         }
         actions={
           <>
+            <Link
+              className={buttonVariants({
+                variant: "outline",
+                size: "toolbar",
+              })}
+              to="/wanted/ebooks"
+            >
+              <Trans>Ebooks</Trans>
+            </Link>
             <Button
               type="button"
               variant="ghost"

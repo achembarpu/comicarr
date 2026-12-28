@@ -1,3 +1,4 @@
+import { useEbookCount } from "@/hooks/useEbooks";
 import { t } from "@lingui/core/macro";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Tab, TabRow } from "@/components/layout/PageHeader";
@@ -14,15 +15,17 @@ export default function LibraryTabs() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const series = useSeries();
+  const ebookCount = useEbookCount();
   const arcs = useStoryArcs();
   const shelfEnabled = useShelfEnabled();
   const onArcs = pathname.startsWith("/story-arcs");
+  const onEbooks = pathname.startsWith("/ebooks");
   const onShelf = pathname.startsWith("/shelf");
 
   return (
     <TabRow ariaLabel={t`Library views`}>
       <Tab
-        active={!onArcs && !onShelf}
+        active={!onArcs && !onShelf && !onEbooks}
         label={t`Series`}
         meta={series.data?.length}
         onClick={() => navigate("/library")}
@@ -32,6 +35,12 @@ export default function LibraryTabs() {
         label={t`Story arcs`}
         meta={arcs.data?.length}
         onClick={() => navigate("/story-arcs")}
+      />
+      <Tab
+        active={onEbooks}
+        label={t`Ebooks`}
+        meta={ebookCount}
+        onClick={() => navigate("/ebooks")}
       />
       {shelfEnabled || onShelf ? (
         <Tab

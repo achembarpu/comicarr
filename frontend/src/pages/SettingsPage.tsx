@@ -1,3 +1,4 @@
+import EbookSettings from "@/components/ebooks/EbookSettings";
 import { ph, t } from "@lingui/core/macro";
 import { useCallback, useState, useEffect, useMemo } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -47,7 +48,10 @@ const SECTION_GROUPS = (): {
 }[] => [
   {
     label: t`Library`,
-    sections: [{ id: "media", label: t`Folders and naming` }],
+    sections: [
+      { id: "media", label: t`Folders and naming` },
+      { id: "ebooks", label: t`Ebooks` },
+    ],
   },
   {
     label: t`Getting files`,
@@ -468,6 +472,7 @@ export default function SettingsPage() {
               />
             )}
             {section === "acquisition" && <AcquisitionHealthTab />}
+            {section === "ebooks" && <EbookSettings />}
             {section === "media" && <MediaManagementTab {...tabProps} />}
             {section === "notifications" && <NotificationsTab {...tabProps} />}
             {section === "clients" && <DownloadClientsTab {...tabProps} />}

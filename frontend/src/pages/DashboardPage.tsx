@@ -1,3 +1,4 @@
+import { useEbookCount } from "@/hooks/useEbooks";
 import { plural, t } from "@lingui/core/macro";
 import { useState, type SubmitEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -45,6 +46,7 @@ function summarize(state: PanelState, source: string, fact: string): string {
 
 export default function DashboardPage() {
   const library = useDashboardLibrary();
+  const ebookCount = useEbookCount();
   const upcoming = useDashboardUpcoming();
   const scanTargets = useDashboardScanTargets();
   const navigate = useNavigate();
@@ -93,6 +95,9 @@ export default function DashboardPage() {
     [
       plural(activeSeries, { one: "# series", other: "# series" }),
       plural(totalIssues, { one: "# issue", other: "# issues" }),
+      ...(ebookCount
+        ? [plural(ebookCount, { one: "# ebook", other: "# ebooks" })]
+        : []),
       ...(pausedReason ? [t`search paused`] : []),
     ].join(" · "),
   );

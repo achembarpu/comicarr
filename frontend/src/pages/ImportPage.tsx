@@ -1,10 +1,17 @@
+import { Link } from "react-router-dom";
 import { ph, plural, t } from "@lingui/core/macro";
 import { SectionHeader } from "@/components/ui/section-header";
 import { errorText } from "@/lib/api";
 import { Trans } from "@lingui/react/macro";
 import { SEGMENTED_GROUP, SEGMENTED_ITEM } from "@/lib/segmented";
 import { useDeferredValue, useMemo, useState } from "react";
-import { CheckCheck, Inbox, RefreshCw, Search } from "lucide-react";
+import {
+  FolderInput,
+  CheckCheck,
+  Inbox,
+  RefreshCw,
+  Search,
+} from "lucide-react";
 import {
   useImportConfident,
   useImportPending,
@@ -21,7 +28,7 @@ import {
   type ConfirmOptions,
 } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import ImportTable from "@/components/import/ImportTable";
@@ -424,6 +431,7 @@ export default function ImportPage() {
     <PageShell scroll="own">
       <PageHeader
         title={t`Import`}
+        className="max-md:flex-wrap max-md:[&>div:last-child]:flex-wrap"
         meta={
           isLoading
             ? "loading…"
@@ -433,6 +441,18 @@ export default function ImportPage() {
         }
         actions={
           <>
+            <Link
+              className={buttonVariants({
+                variant: "outline",
+                size: "toolbar",
+              })}
+              to="/import/ebooks"
+            >
+              <FolderInput />
+              <span className="max-md:sr-only">
+                <Trans>Import EPUB files</Trans>
+              </span>
+            </Link>
             <Button
               type="button"
               variant="ghost"

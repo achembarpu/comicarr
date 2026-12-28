@@ -685,14 +685,23 @@ class SABnzbd(object):
         ``nzo_ids`` plus ``category`` hides a job SAB moved. Name reconciliation
         needs the slot itself, so this listing does not filter by category.
         """
+        return self._list_slots("history", search, limit)
+
+    def list_queue_slots(self, search=None, limit=200, *, nzo_id=None):
+        """List active jobs matching a recovery token or acknowledged identifier."""
+        return self._list_slots("queue", search, limit, nzo_id=nzo_id)
+
+    def _list_slots(self, mode, search, limit, *, nzo_id=None):
         params = {
-            "mode": "history",
+            "mode": mode,
             "output": "json",
             "limit": str(limit),
             "apikey": runtime.current().config.SAB_APIKEY,
         }
         if search:
             params["search"] = search
+        if nzo_id:
+            params["nzo_ids"] = nzo_id
         response = requests.get(
             self.sab_url,
             params=params,
@@ -701,8 +710,8 @@ class SABnzbd(object):
         )
         response.raise_for_status()
         payload = response.json()
-        history = payload.get("history") if isinstance(payload, dict) else None
-        slots = history.get("slots") if isinstance(history, dict) else None
+        result = payload.get(mode) if isinstance(payload, dict) else None
+        slots = result.get("slots") if isinstance(result, dict) else None
         if not isinstance(slots, list):
             return []
         return [slot for slot in slots if isinstance(slot, dict)]

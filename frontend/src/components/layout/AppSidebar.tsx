@@ -115,9 +115,26 @@ export default function AppSidebar() {
     }
   };
 
+  const searchParams = new URLSearchParams(location.search);
+  const ebookContext =
+    location.pathname.split("/").includes("ebooks") ||
+    searchParams.get("section") === "ebooks" ||
+    searchParams.get("view") === "ebooks" ||
+    searchParams.get("type") === "ebook";
+  const searchEbooks = () => {
+    navigate("/search?type=ebook&q=" + encodeURIComponent(searchQuery.trim()));
+    setSearchQuery("");
+    setOpenMobile(false);
+  };
   const handleSearchSubmit = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = searchQuery.trim();
+    if (
+      trimmed &&
+      (ebookContext ||
+        /^(?:97[89]\d{10}|\d{9}[0-9X])$/i.test(trimmed.replace(/[\s-]/g, "")))
+    )
+      return searchEbooks();
     if (trimmed.length >= 3) {
       navigate(`/search?q=${encodeURIComponent(trimmed)}&page=1`);
       setSearchQuery("");
@@ -163,7 +180,7 @@ export default function AppSidebar() {
     // Story arcs and the shelf are tabs of the Library page.
     if (
       path === "/library" &&
-      /^\/(story-arcs|shelf)/.test(location.pathname)
+      /^\/(story-arcs|shelf|ebooks)/.test(location.pathname)
     ) {
       return true;
     }
@@ -263,14 +280,27 @@ export default function AppSidebar() {
             <SidebarInput
               data-global-search="true"
               aria-label={t`Search`}
-              placeholder={t`Search or add`}
+              placeholder={ebookContext ? t`Search ebooks` : t`Search or add`}
+              maxLength={250}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="h-auto border-0 bg-transparent p-0 text-[13px] placeholder:text-foreground-2 focus-visible:ring-0 shadow-none"
             />
-            <Kbd className="border-0 bg-transparent font-mono text-[10px]">
-              ⌘K
-            </Kbd>
+            {searchQuery.trim() ? (
+              <button
+                type="button"
+                onClick={searchEbooks}
+                aria-label={t`Search ebooks`}
+                title={t`Search ebooks`}
+                className="shrink-0 text-muted-foreground hover:text-foreground"
+              >
+                <BookOpen className="size-4" />
+              </button>
+            ) : (
+              <Kbd className="border-0 bg-transparent font-mono text-[10px]">
+                ⌘K
+              </Kbd>
+            )}
           </div>
         </form>
 
@@ -278,7 +308,9 @@ export default function AppSidebar() {
           <Tooltip>
             <TooltipTrigger asChild>
               <button
-                onClick={() => navigate("/search")}
+                onClick={() =>
+                  navigate(ebookContext ? "/search?type=ebook" : "/search")
+                }
                 aria-label={t`Search`}
                 className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
               >

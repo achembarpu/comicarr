@@ -1,6 +1,10 @@
+import { t } from "@lingui/core/macro";
 import type { SearchResult } from "@/types";
 
 export const SOURCE_LABELS: Record<string, string> = {
+  get openlibrary() {
+    return t`Open Library`;
+  },
   comicvine: "CV",
   metron: "Metron",
   mangadex: "MangaDex",

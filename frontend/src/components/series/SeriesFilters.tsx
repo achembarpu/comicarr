@@ -36,7 +36,7 @@ interface ChipProps {
   options: { value: string; label: string }[];
 }
 
-function FilterChip({
+export function FilterChip({
   label,
   value,
   active,

@@ -22,7 +22,7 @@ interface SortingProgress {
 
 type SearchProvider = "comicvine" | "metron" | "mangadex" | "myanimelist";
 
-interface SearchResponse {
+export interface SearchResponse {
   results: SearchResult[];
   /** The provider the server asked. */
   searched?: SearchProvider;

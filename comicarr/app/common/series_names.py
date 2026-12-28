@@ -18,6 +18,7 @@
 """Normalize series names into the key Comicarr matches folders and pull lists by."""
 
 import re
+import unicodedata
 
 DYNAMIC_HANDLERS = [
     "/",
@@ -87,3 +88,9 @@ def dynamic_series_key(series_name):
     writer must store it the same way.
     """
     return re.sub(r"[\|\s]", "", dynamic_series_name(series_name).lower()).strip()
+
+
+def identity_words(value):
+    """Case- and accent-folded Unicode words with punctuation as boundaries."""
+    plain = unicodedata.normalize("NFKD", value.casefold())
+    return re.findall(r"[^\W_]+", "".join(char for char in plain if not unicodedata.combining(char)))

@@ -210,8 +210,10 @@ msgstr "{0, plural, other {# 个结果，{rejected} 个被拒绝，{accepted} �
 msgid "{0, plural, one {# search} other {# searches}}"
 msgstr "{0, plural, other {# 次搜索}}"
 
+#. placeholder {0}: selected.length
 #. placeholder {0}: selectedSeriesIds.length
 #. placeholder {0}: selectedTargets.length
+#: src/components/ebooks/EbookLibrary.tsx
 #: src/components/series/SeriesTable.tsx
 #: src/pages/SeriesDetailPage.tsx
 msgid "{0, plural, one {# selected} other {# selected}}"
@@ -437,6 +439,10 @@ msgstr "{confidentCount, plural, other {导入 # 个高置信匹配}}"
 msgid "{count, plural, one {# chapter} other {# chapters}}"
 msgstr "{count, plural, other {# 章}}"
 
+#: src/hooks/useLibrarySummary.ts
+msgid "{count, plural, one {# ebook} other {# ebooks}}"
+msgstr ""
+
 #: src/components/import/LibraryScanResults.tsx
 msgid "{count, plural, one {# existing comic series reconciled} other {# existing comic series reconciled}}"
 msgstr "{count, plural, other {已核对 # 个现有漫画系列}}"
@@ -631,6 +637,10 @@ msgstr "{done}/{total} 个提供方已完成 · {provider}"
 #: src/lib/releaseState.ts
 msgid "{duration} ago"
 msgstr "{duration}前"
+
+#: src/pages/DashboardPage.tsx
+msgid "{ebookCount, plural, one {# ebook} other {# ebooks}}"
+msgstr ""
 
 #: src/pages/ActivityPage.tsx
 msgid "{emptyEyebrow} · EMPTY"
@@ -1028,12 +1038,9 @@ msgid "{resultCount, plural, one {# result for \"{urlQuery}\"} other {# results 
 msgstr "{resultCount, plural, other {“{urlQuery}”的 # 个结果}}"
 
 #: src/components/series/SeriesFilters.tsx
+#: src/pages/SearchPage.tsx
 msgid "{resultCount, plural, one {# result} other {# results}}"
 msgstr "{resultCount, plural, other {# 个结果}}"
-
-#: src/pages/SearchPage.tsx
-msgid "{resultCount} results"
-msgstr "{resultCount} 个结果"
 
 #: src/lib/healthBand.ts
 msgid "{routes} ready"
@@ -1116,6 +1123,10 @@ msgstr "{succeeded, plural, other {{verb} — # 期。}}"
 #: src/pages/ShelfPage.tsx
 msgid "{total, plural, one {# copy} other {# copies}}"
 msgstr "{total, plural, other {# 本}}"
+
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "{total, plural, one {# ebook} other {# ebooks}}"
+msgstr ""
 
 #: src/pages/WantedPage.tsx
 msgid "{total, plural, one {# missing issue} other {# missing issues}}"
@@ -1351,6 +1362,7 @@ msgstr "{series} {release} 的操作"
 msgid "Actions for {title}"
 msgstr "{title} 的操作"
 
+#: src/components/ebooks/EbookLibrary.tsx
 #: src/components/series/SeriesFilters.tsx
 #: src/lib/statusTone.ts
 msgid "Active"
@@ -1393,6 +1405,7 @@ msgid "Activity will appear here when AI features are used"
 msgstr "使用 AI 功能后，活动会显示在这里"
 
 #: src/components/discover/RecommendationCard.tsx
+#: src/components/ebooks/AddEbook.tsx
 #: src/components/releases/IndustryReleasesView.tsx
 #: src/components/search/SearchAddButton.tsx
 #: src/components/weekly/SuggestionCard.tsx
@@ -1403,6 +1416,7 @@ msgstr "添加"
 msgid "Add {COMIC}"
 msgstr "添加{COMIC}"
 
+#: src/components/ebooks/AddEbook.tsx
 #: src/components/search/SearchAddButton.tsx
 msgid "Add {name}"
 msgstr "添加 {name}"
@@ -1450,7 +1464,6 @@ msgid "Add a print copy of {label}"
 msgstr "添加 {label} 的纸质本"
 
 #: src/components/activity/timeline/TimelineView.tsx
-#: src/pages/SearchPage.tsx
 msgid "Add a series"
 msgstr "添加系列"
 
@@ -1496,6 +1509,10 @@ msgstr "添加客户端"
 msgid "Add comic"
 msgstr "添加漫画"
 
+#: src/pages/EbooksPage.tsx
+msgid "Add ebook"
+msgstr ""
+
 #: src/components/settings/SearchProviderEditor.tsx
 msgid "Add indexer"
 msgstr "添加索引器"
@@ -1538,6 +1555,10 @@ msgstr "添加系列并将 #{issue} 标记为待获取"
 #: src/components/search/SearchAddButton.tsx
 msgid "Add to a chosen folder"
 msgstr "添加到所选文件夹"
+
+#: src/pages/SearchPage.tsx
+msgid "Add to library"
+msgstr ""
 
 #: src/components/shelf/ShelfSheet.tsx
 msgid "Add to shelf"
@@ -1691,6 +1712,7 @@ msgid "AI Status"
 msgstr "AI 状态"
 
 #: src/components/activity/timeline/TimelineView.tsx
+#: src/components/ebooks/EbookLibrary.tsx
 #: src/components/queue/WantedBySeries.tsx
 #: src/components/releases/IndustryReleasesView.tsx
 #: src/components/releases/MyReleasesView.tsx
@@ -1733,6 +1755,10 @@ msgstr "即将完成"
 #: src/components/activity/timeline/attentionStage.ts
 msgid "Already handled. Refresh to update the list."
 msgstr "已处理。请刷新页面以更新列表。"
+
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Already in library"
+msgstr ""
 
 #: src/components/discover/RecommendationCard.tsx
 #: src/components/search/SearchAddButton.tsx
@@ -1804,6 +1830,11 @@ msgstr "任意"
 #: src/pages/AttentionPage.tsx
 msgid "any age"
 msgstr "任意时间"
+
+#: src/components/ebooks/AddEbook.tsx
+#: src/pages/EbookDetailPage.tsx
+msgid "Any matching edition"
+msgstr ""
 
 #: src/lib/wantedPacing.ts
 msgid "any moment now"
@@ -2019,6 +2050,23 @@ msgstr "已清除关注"
 msgid "Authenticate with your Comicarr API key (Sources and keys), sent as <0>{BEARER_HEADER}</0> or <1>{API_KEY_HEADER}</1>."
 msgstr "使用你的 Comicarr API 密钥（来源与密钥）进行身份验证，以 <0>{BEARER_HEADER}</0> 或 <1>{API_KEY_HEADER}</1> 发送。"
 
+#: src/components/ebooks/BookManagement.tsx
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "Author"
+msgstr ""
+
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "Author (A-Z)"
+msgstr ""
+
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "Author (Z-A)"
+msgstr ""
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Authors, one per line"
+msgstr ""
+
 #: src/pages/SeriesDetailPage.tsx
 msgid "Auto"
 msgstr "自动"
@@ -2070,6 +2118,15 @@ msgstr "监控系列时自动包含年刊"
 #: src/components/settings/InterfaceTab.tsx
 msgid "Automatically open browser when Comicarr starts"
 msgstr "Comicarr 启动时自动打开浏览器"
+
+#: src/components/ebooks/EbookSettings.tsx
+msgid "Automatically search monitored wanted ebooks"
+msgstr ""
+
+#: src/components/ebooks/EbookDisplay.tsx
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "Available"
+msgstr ""
 
 #: src/components/onboarding/OnboardingDialog.tsx
 msgid "back"
@@ -2179,10 +2236,10 @@ msgstr "机器人令牌"
 msgid "Boxcar"
 msgstr "Boxcar"
 
+#: src/components/layout/MediaDetailHeader.tsx
 #: src/components/storyarcs/ArcHeader.tsx
 #: src/pages/IssueDetailPage.tsx
 #: src/pages/SearchPage.tsx
-#: src/pages/SeriesDetailPage.tsx
 msgid "Breadcrumb"
 msgstr "面包屑导航"
 
@@ -2240,6 +2297,7 @@ msgstr "无法搜索"
 
 #: src/components/activity/attention/ImportManuallyDialog.tsx
 #: src/components/activity/attention/StopWantingDialog.tsx
+#: src/components/ebooks/BookManagement.tsx
 #: src/components/import/MatchModal.tsx
 #: src/components/onboarding/OnboardingDialog.tsx
 #: src/components/releases/MangaAddDialog.tsx
@@ -2420,6 +2478,10 @@ msgstr "聊天请求失败（{status}）。"
 msgid "Chat request failed."
 msgstr "聊天请求失败。"
 
+#: src/pages/EbookDetailPage.tsx
+msgid "Check download"
+msgstr ""
+
 #: src/components/settings/AboutTab.tsx
 msgid "Check for updates"
 msgstr "检查更新"
@@ -2470,6 +2532,10 @@ msgstr "分批对照你的索引器的新发布订阅源，检查待获取的积
 #: src/components/onboarding/OnboardingDialog.tsx
 msgid "choose"
 msgstr "选择"
+
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Choose 12 files or fewer per batch."
+msgstr ""
 
 #: src/lib/setupSteps.ts
 msgid "Choose a folder"
@@ -2522,6 +2588,10 @@ msgstr "请选择 JPEG、PNG 或 WebP 图片。"
 #: src/components/releases/ReleaseReviewSheet.tsx
 msgid "Choose one result for this issue. Nothing downloads until you confirm."
 msgstr "为这一期选择一个结果。确认之前不会下载任何东西。"
+
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Choose up to 12 EPUB files to review"
+msgstr ""
 
 #: src/components/settings/GeneralTab.tsx
 msgid "Choose which content sources to enable. At least one must be active."
@@ -2577,6 +2647,14 @@ msgstr "清除筛选或选择另一天，即可查看整周。"
 #: src/pages/ImportPage.tsx
 msgid "Clear the filter to see every group in this tab."
 msgstr "清除筛选即可查看此标签页中的所有分组。"
+
+#: src/pages/EbookDetailPage.tsx
+msgid "Clear tracking"
+msgstr ""
+
+#: src/pages/EbookDetailPage.tsx
+msgid "Clear tracking after checking or removing the job in the download client."
+msgstr ""
 
 #: src/components/settings/LogsTab.tsx
 msgid "Cleared the log view. No log file is being written to disk."
@@ -2765,6 +2843,10 @@ msgstr "由于在此页面保存，Comicarr 当前以 <0>{running}（{runningNam
 msgid "Comicarr is running at <0>{running} ({runningName})</0>. On the next restart it returns to <1>{restart} ({restartName})</1> from {source}. The dial below edits <2>LOG_LEVEL</2> in the config file, which that source outranks — remove it to make this page's value stick."
 msgstr "Comicarr 当前以 <0>{running}（{runningName}）</0> 运行。下次重启时，它会根据 {source} 恢复为 <1>{restart}（{restartName}）</1>。下方的调节项会编辑配置文件中的 <2>LOG_LEVEL</2>，而该来源的优先级更高 — 移除它才能让此页面的值生效。"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Comicarr keeps a recovery copy of the EPUB in the removed-books folder."
+msgstr ""
+
 #: src/components/onboarding/OnboardingDialog.tsx
 msgid "Comicarr onboarding"
 msgstr "Comicarr 初始设置"
@@ -2870,6 +2952,10 @@ msgstr "完整匹配"
 msgid "Completed"
 msgstr "已完成"
 
+#: src/components/ebooks/EbookSettings.tsx
+msgid "Completed download directory"
+msgstr ""
+
 #: src/components/activity/timeline/sentences.ts
 msgid "completed download file was not found (path or storage mapping)"
 msgstr "未找到已完成的下载文件（路径或存储映射）"
@@ -2958,6 +3044,10 @@ msgstr "确认"
 #: src/components/storyarcs/ArcIssueTable.tsx
 msgid "Confirm"
 msgstr "确认"
+
+#: src/pages/EbookDetailPage.tsx
+msgid "Confirm clear"
+msgstr ""
 
 #: src/components/storyarcs/ArcHeader.tsx
 msgid "Confirm delete"
@@ -3236,6 +3326,10 @@ msgstr "封面"
 msgid "Cover B, 2nd printing…"
 msgstr "封面 B、第二次印刷…"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Cover updated"
+msgstr ""
+
 #: src/components/settings/InterfaceTab.tsx
 msgid "Cover wall on sign-in"
 msgstr "登录页封面墙"
@@ -3248,9 +3342,17 @@ msgstr "已覆盖"
 msgid "covers {coverage}"
 msgstr "覆盖 {coverage}"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Create a book from EPUB metadata"
+msgstr ""
+
 #: src/components/settings/SupportBundleSection.tsx
 msgid "Create a diagnostic archive to help troubleshoot Comicarr."
 msgstr "创建诊断归档，帮助排查 Comicarr 的问题。"
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Create a local request"
+msgstr ""
 
 #: src/components/settings/AcquisitionHealthTab.tsx
 msgid "Create a read-only series preview first. The one-time token and immutable fingerprint are held only in this browser session and never displayed."
@@ -3412,6 +3514,10 @@ msgstr "Deluge"
 msgid "Deprecated features in use"
 msgstr "正在使用已弃用的功能"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Description"
+msgstr ""
+
 #: src/components/import/LibraryScanResults.tsx
 msgid "Deselect All"
 msgstr "取消全选"
@@ -3546,8 +3652,13 @@ msgid "Done."
 msgstr "完成。"
 
 #: src/lib/healthBand.ts
+#: src/pages/EbookDetailPage.tsx
 msgid "Download"
 msgstr "下载"
+
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "Download {title}"
+msgstr ""
 
 #: src/lib/setupSteps.ts
 msgid "Download client"
@@ -3561,6 +3672,10 @@ msgstr "下载客户端"
 #: src/components/settings/DownloadClientsTab.tsx
 msgid "Download directory"
 msgstr "下载目录"
+
+#: src/pages/EbookDetailPage.tsx
+msgid "Download EPUB"
+msgstr ""
 
 #: src/pages/ActivityPage.tsx
 msgid "Download events will appear here."
@@ -3619,6 +3734,7 @@ msgstr "下载的文件未通过后处理检查"
 msgid "downloader unreachable"
 msgstr "无法访问下载器"
 
+#: src/components/ebooks/EbookDisplay.tsx
 #: src/components/series/MangaVolumes.tsx
 #: src/components/series/SeriesRowPopovers.tsx
 #: src/lib/releaseState.ts
@@ -3686,6 +3802,59 @@ msgstr "更早"
 msgid "Earlier files are still read from {folders}."
 msgstr "更早的文件仍从 {folders} 读取。"
 
+#: src/components/ui/KindBadge.tsx
+#: src/pages/EbookDetailPage.tsx
+msgid "Ebook"
+msgstr ""
+
+#: src/components/ebooks/EbookSettings.tsx
+msgid "Ebook library directory"
+msgstr ""
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Ebook metadata saved"
+msgstr ""
+
+#: src/pages/EbookDetailPage.tsx
+msgid "Ebook not found"
+msgstr ""
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Ebook removed"
+msgstr ""
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Ebook requested"
+msgstr ""
+
+#: src/pages/EbookDetailPage.tsx
+msgid "Ebook sections"
+msgstr ""
+
+#: src/pages/EbooksPage.tsx
+msgid "Ebook settings"
+msgstr ""
+
+#: src/components/ebooks/EbookSettings.tsx
+msgid "Ebook settings saved."
+msgstr ""
+
+#: src/components/activity/ActivityTabs.tsx
+#: src/components/ebooks/EbookSettings.tsx
+#: src/components/layout/CommandPalette.tsx
+#: src/components/series/LibraryTabs.tsx
+#: src/pages/EbookDetailPage.tsx
+#: src/pages/EbooksPage.tsx
+#: src/pages/SearchPage.tsx
+#: src/pages/SettingsPage.tsx
+#: src/pages/WantedPage.tsx
+msgid "Ebooks"
+msgstr ""
+
+#: src/components/ebooks/EbookSettings.tsx
+msgid "Ebooks use the Prowlarr, qBittorrent and SABnzbd connections in Comicarr settings."
+msgstr ""
+
 #: src/components/shelf/ShelfSheet.tsx
 msgid "Edit"
 msgstr "编辑"
@@ -3706,6 +3875,10 @@ msgstr "编辑这一本"
 msgid "Edit issue numbers"
 msgstr "编辑期号"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Edit metadata"
+msgstr ""
+
 #: src/components/series/MangaVolumes.tsx
 msgid "Edit range"
 msgstr "编辑范围"
@@ -3714,9 +3887,25 @@ msgstr "编辑范围"
 msgid "Edit the chapters in volume {number}"
 msgstr "编辑第 {number} 卷包含的话"
 
+#: src/pages/EbookDetailPage.tsx
+msgid "Edition"
+msgstr ""
+
+#: src/components/ebooks/AddEbook.tsx
+msgid "Edition for {title}"
+msgstr ""
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Edition title"
+msgstr ""
+
 #: src/components/settings/NotificationsTab.tsx
 msgid "Email"
 msgstr "电子邮件"
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Embedded identifiers"
+msgstr ""
 
 #: src/components/settings/NotificationsTab.tsx
 msgid "Enable Boxcar"
@@ -3810,6 +3999,10 @@ msgstr "启用 Torznab 索引器 {index}"
 msgid "Enable Torznab indexers"
 msgstr "启用 Torznab 索引器"
 
+#: src/components/ebooks/EbookSettings.tsx
+msgid "Enable Usenet downloads"
+msgstr ""
+
 #: src/components/settings/NotificationsTab.tsx
 msgid "Encryption"
 msgstr "加密"
@@ -3835,6 +4028,10 @@ msgstr "请输入 Discord webhook URL 才能开启 Discord 通知。"
 #: src/components/shelf/ShelfSheet.tsx
 msgid "Enter a price such as 4.99."
 msgstr "请输入价格，例如 4.99。"
+
+#: src/pages/SearchPage.tsx
+msgid "Enter a title, author or ISBN"
+msgstr ""
 
 #: src/lib/settingValues.ts
 msgid "Enter a whole number."
@@ -3863,6 +4060,11 @@ msgstr "更改服务器时请再次输入 SABnzbd API 密钥"
 #: src/components/settings/ApiTab.tsx
 msgid "Enter your 40-character Comic Vine API key"
 msgstr "输入你的 40 位 Comic Vine API 密钥"
+
+#: src/components/ebooks/ImportEpubs.tsx
+#: src/pages/EbookDetailPage.tsx
+msgid "EPUB"
+msgstr ""
 
 #: src/components/series/MangaVolumes.tsx
 #: src/components/series/SeriesTable.tsx
@@ -4254,6 +4456,10 @@ msgstr "按活动筛选"
 msgid "Filter by age"
 msgstr "按时长筛选"
 
+#: src/pages/SearchPage.tsx
+msgid "Filter by author"
+msgstr ""
+
 #: src/pages/AttentionPage.tsx
 msgid "Filter by series or reason…"
 msgstr "按系列或原因筛选…"
@@ -4277,6 +4483,10 @@ msgstr "按标题或出版商筛选"
 #: src/pages/ActivityPage.tsx
 msgid "Filter download history"
 msgstr "筛选下载历史"
+
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "Filter ebooks"
+msgstr ""
 
 #: src/pages/ImportPage.tsx
 msgid "Filter files"
@@ -4340,16 +4550,28 @@ msgid "Filter wanted issues…"
 msgstr "筛选待获取刊物…"
 
 #: src/components/layout/CommandPalette.tsx
-msgid "Find a series, run an action, or go to a page"
-msgstr "查找系列、执行操作或前往页面"
+msgid "Find a series or ebook, run an action, or go to a page"
+msgstr ""
 
-#: src/pages/SearchPage.tsx
-msgid "find comics and manga to add"
-msgstr "查找要添加的漫画和日漫"
+#: src/pages/EbookDetailPage.tsx
+msgid "Find and download"
+msgstr ""
 
 #: src/pages/SearchPage.tsx
 msgid "Find comics to add"
 msgstr "查找要添加的漫画"
+
+#: src/pages/SearchPage.tsx
+msgid "find comics, manga and ebooks to add"
+msgstr ""
+
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "Find ebooks"
+msgstr ""
+
+#: src/pages/SearchPage.tsx
+msgid "Find ebooks to add"
+msgstr ""
 
 #: src/pages/SearchPage.tsx
 msgid "Find manga to add"
@@ -4532,11 +4754,11 @@ msgstr "已从 {provider} 抓取 {label}"
 msgid "Grade"
 msgstr "品相"
 
-#: src/components/series/SeriesTable.tsx
+#: src/components/series/LibraryControls.tsx
 msgid "Grid"
 msgstr "网格"
 
-#: src/components/series/SeriesTable.tsx
+#: src/components/series/LibraryControls.tsx
 #: src/pages/SearchPage.tsx
 msgid "Grid view"
 msgstr "网格视图"
@@ -4564,6 +4786,10 @@ msgstr "半开"
 #: src/components/settings/MediaManagementTab.tsx
 msgid "Hardlink"
 msgstr "硬链接"
+
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Has EPUB"
+msgstr ""
 
 #: src/lib/healthRows.ts
 msgid "Hasn't run yet"
@@ -4731,6 +4957,7 @@ msgstr "图片"
 
 #: src/components/activity/attention/ImportManuallyDialog.tsx
 #: src/components/activity/timeline/attentionStage.ts
+#: src/components/ebooks/ImportEpubs.tsx
 #: src/components/layout/AppSidebar.tsx
 #: src/components/layout/CommandPalette.tsx
 #: src/pages/ImportPage.tsx
@@ -4740,6 +4967,10 @@ msgstr "导入"
 #: src/components/activity/attention/ImportManuallyDialog.tsx
 msgid "Import {label}"
 msgstr "导入 {label}"
+
+#: src/pages/EbookDetailPage.tsx
+msgid "Import an EPUB"
+msgstr ""
 
 #: src/components/import/ImportPickPanel.tsx
 msgid "Import as {series}"
@@ -4756,6 +4987,11 @@ msgstr "导入目录"
 #: src/pages/ImportPage.tsx
 msgid "Import directory not configured"
 msgstr "未配置导入目录"
+
+#: src/pages/EbooksPage.tsx
+#: src/pages/ImportPage.tsx
+msgid "Import EPUB files"
+msgstr ""
 
 #: src/pages/ImportPage.tsx
 msgid "Import every Confident group as its suggested series"
@@ -4810,6 +5046,18 @@ msgstr "导入我的书库和设置。"
 msgid "Import Selected ({count})"
 msgstr "导入所选（{count}）"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Import selected EPUBs"
+msgstr ""
+
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Imported"
+msgstr ""
+
+#: src/pages/EbookDetailPage.tsx
+msgid "Imported {acquired}"
+msgstr ""
+
 #: src/components/activity/timeline/sentences.ts
 msgid "Imported {label}"
 msgstr "已导入 {label}"
@@ -4825,6 +5073,10 @@ msgstr "正在导入 {label}"
 #: src/components/activity/attention/ImportManuallyDialog.tsx
 msgid "Importing {label} from {source}."
 msgstr "正在从 {source} 导入 {label}。"
+
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Importing selected EPUBs…"
+msgstr ""
 
 #: src/components/activity/attention/ImportManuallyDialog.tsx
 msgid "Importing this issue from {source}."
@@ -5012,6 +5264,10 @@ msgstr "通过 Prowl 发送 iOS 推送通知"
 msgid "IP address the server listens on"
 msgstr "服务器监听的 IP 地址"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "ISBN"
+msgstr ""
+
 #: src/components/queue/upcomingColumns.tsx
 #: src/components/queue/wantedColumns.tsx
 #: src/components/releases/IndustryReleasesView.tsx
@@ -5109,6 +5365,10 @@ msgstr "jpeg · png · webp · 10 MB"
 msgid "just now"
 msgstr "刚刚"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Keep as a separate book"
+msgstr ""
+
 #: src/pages/LoginPage.tsx
 msgid "Keep me signed in"
 msgstr "保持登录"
@@ -5131,6 +5391,7 @@ msgstr "类型"
 msgid "Label"
 msgstr "标签"
 
+#: src/components/ebooks/BookManagement.tsx
 #: src/components/layout/AppSidebar.tsx
 msgid "Language"
 msgstr "语言"
@@ -5226,11 +5487,12 @@ msgstr "级别"
 #: src/components/activity/timeline/TimelineView.tsx
 #: src/components/layout/AppSidebar.tsx
 #: src/components/layout/CommandPalette.tsx
+#: src/components/layout/MediaDetailHeader.tsx
 #: src/components/layout/MobileTabBar.tsx
 #: src/components/series/SeriesTable.tsx
+#: src/pages/EbooksPage.tsx
 #: src/pages/IssueDetailPage.tsx
 #: src/pages/SearchPage.tsx
-#: src/pages/SeriesDetailPage.tsx
 #: src/pages/SeriesListPage.tsx
 #: src/pages/SettingsPage.tsx
 #: src/pages/ShelfPage.tsx
@@ -5261,6 +5523,10 @@ msgstr "书库文件夹 {number}"
 msgid "Library folders"
 msgstr "书库文件夹"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Library match"
+msgstr ""
+
 #: src/lib/healthRows.ts
 msgid "Library refresh"
 msgstr "书库刷新"
@@ -5289,7 +5555,7 @@ msgstr "浅色"
 msgid "Likely cause: {cause}"
 msgstr "可能的原因：{cause}"
 
-#: src/components/series/SeriesTable.tsx
+#: src/components/series/LibraryControls.tsx
 msgid "List"
 msgstr "列表"
 
@@ -5297,7 +5563,7 @@ msgstr "列表"
 msgid "List each GetComics mirror once: {mirrors}."
 msgstr "每个 GetComics 镜像只列一次：{mirrors}。"
 
-#: src/components/series/SeriesTable.tsx
+#: src/components/series/LibraryControls.tsx
 #: src/pages/SearchPage.tsx
 msgid "List view"
 msgstr "列表视图"
@@ -5334,6 +5600,14 @@ msgstr "正在加载聊天"
 #: src/pages/ChatPage.tsx
 msgid "Loading conversation"
 msgstr "正在加载对话"
+
+#: src/components/ebooks/EbookSettings.tsx
+msgid "Loading ebook settings…"
+msgstr ""
+
+#: src/components/ebooks/AddEbook.tsx
+msgid "Loading editions…"
+msgstr ""
 
 #: src/components/settings/SearchTab.tsx
 msgid "Loading indexers…"
@@ -5399,6 +5673,10 @@ msgstr "加载中…"
 #: src/lib/healthRows.ts
 msgid "local"
 msgstr "本地"
+
+#: src/pages/EbookDetailPage.tsx
+msgid "Local ebook"
+msgstr ""
 
 #: src/components/settings/DownloadClientsTab.tsx
 msgid "local folder"
@@ -5490,6 +5768,10 @@ msgstr "维护"
 #: src/components/settings/ApiTab.tsx
 msgid "MAL Client ID"
 msgstr "MAL 客户端 ID"
+
+#: src/pages/EbookDetailPage.tsx
+msgid "Manage ebook"
+msgstr ""
 
 #: src/components/data-table/cells/CoverCell.tsx
 #: src/components/queue/WantedBySeries.tsx
@@ -5752,6 +6034,10 @@ msgstr "发送聊天消息"
 msgid "Metadata"
 msgstr "元数据"
 
+#: src/pages/EbookDetailPage.tsx
+msgid "Metadata and cover"
+msgstr ""
+
 #: src/components/series/SeriesContentKind.tsx
 msgid "Metadata still comes from {provider}."
 msgstr "元数据仍来自 {provider}。"
@@ -5870,9 +6156,14 @@ msgstr "AI 请求使用的模型标识符"
 msgid "Model Name"
 msgstr "模型名称"
 
+#: src/pages/EbookDetailPage.tsx
 #: src/pages/SeriesDetailPage.tsx
 msgid "Monitor"
 msgstr "监控"
+
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "Monitoring"
+msgstr ""
 
 #: src/components/activity/timeline/AttentionBand.tsx
 msgid "more"
@@ -5885,6 +6176,10 @@ msgstr "更多"
 #: src/components/dashboard/NeedsAttentionBand.tsx
 msgid "More actions for {headline}"
 msgstr "{headline} 的更多操作"
+
+#: src/pages/EbookDetailPage.tsx
+msgid "More ebook actions"
+msgstr ""
 
 #: src/components/series/IssueStory.tsx
 msgid "More options in Needs you"
@@ -6006,6 +6301,10 @@ msgstr "需要关注"
 #: src/components/activity/timeline/TimelineView.tsx
 msgid "Needs attention (history)"
 msgstr "需要关注（历史）"
+
+#: src/components/ebooks/EbookDisplay.tsx
+msgid "Needs review"
+msgstr ""
 
 #: src/components/activity/ActivityTabs.tsx
 #: src/components/dashboard/NeedsAttentionBand.tsx
@@ -6173,6 +6472,10 @@ msgstr "尚未配置下载路由。请在设置中启用 DDL、Usenet 或种子�
 msgid "No durable acquisition runs have been recorded yet."
 msgstr "尚未记录任何持久获取运行。"
 
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "No ebooks match these filters."
+msgstr ""
+
 #: src/pages/SeriesDetailPage.tsx
 msgid "No eligible missing issues remain to search."
 msgstr "没有剩余符合条件的缺少期刊可搜索。"
@@ -6253,6 +6556,10 @@ msgstr "没有找到书库中尚未包含的“{title}”匹配。请用它的�
 #: src/components/releases/ReleaseReviewSheet.tsx
 msgid "No matcher explanation was returned."
 msgstr "未返回匹配器说明。"
+
+#: src/pages/EbookDetailPage.tsx
+msgid "No matching EPUB releases."
+msgstr ""
 
 #: src/pages/ActivityPage.tsx
 msgid "No matching history"
@@ -6410,6 +6717,10 @@ msgstr "还没有时间线事件"
 msgid "No torrent indexers are configured. Add a Torznab-compatible indexer to make the torrent route searchable."
 msgstr "未配置种子索引器。添加 Torznab 兼容的索引器，种子路由才能搜索。"
 
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "No tracked downloads"
+msgstr ""
+
 #: src/lib/healthBand.ts
 msgid "No usable download route"
 msgstr "没有可用的下载路由"
@@ -6429,6 +6740,10 @@ msgstr "未配置 Usenet 索引器。添加 Newznab 兼容的索引器，NZB 路
 #: src/components/series/MangaVolumes.tsx
 msgid "no volumes to display"
 msgstr "没有可显示的卷"
+
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "No wanted ebooks"
+msgstr ""
 
 #: src/components/ui/EmptyState.tsx
 msgid "No wanted issues"
@@ -6760,6 +7075,7 @@ msgstr "只有在修复完成、路由就绪，并且你已记录此实例可以
 msgid "open"
 msgstr "打开"
 
+#: src/components/ebooks/AddEbook.tsx
 #: src/components/search/SearchResultsTable.tsx
 msgid "Open"
 msgstr "打开"
@@ -6816,6 +7132,10 @@ msgstr "打开期刊"
 #: src/components/dashboard/LibraryHighlights.tsx
 msgid "Open library"
 msgstr "打开书库"
+
+#: src/components/search/searchResultUtils.ts
+msgid "Open Library"
+msgstr ""
 
 #: src/lib/healthBand.ts
 msgid "open search providers"
@@ -6962,6 +7282,7 @@ msgstr "期刊文件的命名模式。变量：$Series、$Issue、$Year、$Title
 msgid "Pattern for series folders. Variables: $Series, $Year, $Publisher"
 msgstr "系列文件夹的命名模式。变量：$Series、$Year、$Publisher"
 
+#: src/components/ebooks/EbookLibrary.tsx
 #: src/components/series/SeriesTable.tsx
 #: src/pages/SeriesDetailPage.tsx
 msgid "Pause"
@@ -6971,10 +7292,16 @@ msgstr "暂停"
 msgid "Pause between provider searches during a backlog run. Default 60."
 msgstr "补搜期间每次向提供方搜索之间的暂停时间。默认 60。"
 
+#: src/pages/EbookDetailPage.tsx
+msgid "Pause monitoring"
+msgstr ""
+
 #: src/lib/healthRows.ts
 msgid "paused"
 msgstr "已暂停"
 
+#: src/components/ebooks/EbookDisplay.tsx
+#: src/components/ebooks/EbookLibrary.tsx
 #: src/components/series/SeriesFilters.tsx
 #: src/lib/healthRows.ts
 #: src/lib/statusTone.ts
@@ -7070,6 +7397,10 @@ msgstr "后处理失败"
 #: src/pages/ActivityPage.tsx
 msgid "Post-processing queued"
 msgstr "后处理已加入队列"
+
+#: src/components/ebooks/EbookSettings.tsx
+msgid "Prefer torrents"
+msgstr ""
 
 #: src/components/settings/SearchTab.tsx
 msgid "Preferred Quality"
@@ -7191,6 +7522,10 @@ msgstr "Prowlarr API 密钥"
 msgid "Prowlarr categories"
 msgstr "Prowlarr 分类"
 
+#: src/components/ebooks/EbookSettings.tsx
+msgid "Prowlarr ebook categories"
+msgstr ""
+
 #: src/components/settings/ProwlarrSettings.tsx
 msgid "Prowlarr URL"
 msgstr "Prowlarr URL"
@@ -7199,10 +7534,15 @@ msgstr "Prowlarr URL"
 msgid "Prowlarr, a Newznab or Torznab indexer, or GetComics."
 msgstr "Prowlarr、Newznab 或 Torznab 索引器，或 GetComics。"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Publication date"
+msgstr ""
+
 #: src/components/series/SeriesTable.tsx
 msgid "publisher"
 msgstr "出版商"
 
+#: src/components/ebooks/BookManagement.tsx
 #: src/components/queue/upcomingColumns.tsx
 #: src/components/releases/IndustryReleasesView.tsx
 msgid "Publisher"
@@ -7308,6 +7648,10 @@ msgstr "了解 {name}"
 msgid "read-only"
 msgstr "只读"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Reading EPUB metadata…"
+msgstr ""
+
 #: src/pages/StoryArcDetailPage.tsx
 msgid "Reading order"
 msgstr "阅读顺序"
@@ -7386,11 +7730,16 @@ msgstr "恢复的下载带有错误的后处理命令"
 msgid "RECOVERY"
 msgstr "恢复"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Recovery copy saved at {archive}."
+msgstr ""
+
 #: src/components/settings/AcquisitionHealthTab.tsx
 #: src/components/settings/LogsTab.tsx
 #: src/components/storyarcs/ArcHeader.tsx
 #: src/pages/ActivityPage.tsx
 #: src/pages/DiscoverPage.tsx
+#: src/pages/EbookDetailPage.tsx
 #: src/pages/SeriesDetailPage.tsx
 #: src/pages/WantedPage.tsx
 msgid "Refresh"
@@ -7590,6 +7939,10 @@ msgstr "移除"
 msgid "Remove {name}"
 msgstr "移除 {name}"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Remove book"
+msgstr ""
+
 #: src/components/settings/DownloadClientsTab.tsx
 msgid "Remove folder {number}"
 msgstr "移除文件夹 {number}"
@@ -7601,6 +7954,10 @@ msgstr "从故事线中移除"
 #: src/components/settings/SearchProviderEditor.tsx
 msgid "Remove indexer {index}"
 msgstr "移除索引器 {index}"
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "Remove this ebook?"
+msgstr ""
 
 #: src/components/settings/SearchProviderEditor.tsx
 msgid "Remove Torznab indexer {index}"
@@ -7671,9 +8028,18 @@ msgstr "修复已回滚"
 msgid "Repair started; its durable state is being refreshed."
 msgstr "修复已开始；正在刷新其持久状态。"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Replace cover"
+msgstr ""
+
 #: src/components/settings/MediaManagementTab.tsx
 msgid "Replace spaces with underscores"
 msgstr "用下划线替换空格"
+
+#: src/components/ebooks/AddEbook.tsx
+#: src/components/ebooks/BookManagement.tsx
+msgid "Request ebook"
+msgstr ""
 
 #: src/components/settings/AiTab.tsx
 msgid "Requests Per Minute"
@@ -7764,6 +8130,10 @@ msgstr "签出后重启 Comicarr 进程。"
 msgid "Restarting server…"
 msgstr "正在重启服务器…"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Restore embedded cover"
+msgstr ""
+
 #: src/components/activity/health/HealthView.tsx
 msgid "Result"
 msgstr "结果"
@@ -7772,6 +8142,7 @@ msgstr "结果"
 msgid "Results"
 msgstr "结果"
 
+#: src/components/ebooks/EbookLibrary.tsx
 #: src/components/series/SeriesTable.tsx
 #: src/pages/SeriesDetailPage.tsx
 msgid "Resume"
@@ -7780,6 +8151,10 @@ msgstr "恢复"
 #: src/components/settings/AcquisitionHealthTab.tsx
 msgid "Resume automatic acquisition"
 msgstr "恢复自动获取"
+
+#: src/pages/EbookDetailPage.tsx
+msgid "Resume monitoring"
+msgstr ""
 
 #: src/components/settings/AcquisitionHealthTab.tsx
 msgid "Resume reason"
@@ -7822,6 +8197,10 @@ msgstr "重试后处理"
 msgid "Retry post-processing {label}"
 msgstr "重试 {label} 的后处理"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Retry preview"
+msgstr ""
+
 #: src/components/releases/MyReleasesView.tsx
 #: src/pages/SeriesDetailPage.tsx
 msgid "Retry queue handoff"
@@ -7859,6 +8238,10 @@ msgstr "正在重试…"
 msgid "review"
 msgstr "审核"
 
+#: src/pages/EbookDetailPage.tsx
+msgid "Review edition or format before downloading."
+msgstr ""
+
 #: src/components/releases/ReleaseReviewSheet.tsx
 msgid "Review grab"
 msgstr "审核抓取"
@@ -7866,6 +8249,10 @@ msgstr "审核抓取"
 #: src/lib/importUtils.ts
 msgid "Review group"
 msgstr "审核分组"
+
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Review match"
+msgstr ""
 
 #: src/pages/SeriesDetailPage.tsx
 msgid "Review missing"
@@ -8045,6 +8432,10 @@ msgstr "保存文件夹"
 msgid "Save indexers"
 msgstr "保存索引器"
 
+#: src/components/ebooks/BookManagement.tsx
+msgid "Save metadata"
+msgstr ""
+
 #: src/components/settings/ProviderOrderSettings.tsx
 msgid "Save order"
 msgstr "保存顺序"
@@ -8064,6 +8455,10 @@ msgstr "文件夹 {number} 的保存路径"
 #: src/components/series/SeriesSearchProviders.tsx
 msgid "Save providers"
 msgstr "保存提供方"
+
+#: src/components/ebooks/EbookSettings.tsx
+msgid "Save settings"
+msgstr ""
 
 #: src/components/settings/DownloadClientsTab.tsx
 msgid "Save to test these settings."
@@ -8264,6 +8659,10 @@ msgstr "按 ID 搜索"
 msgid "Search by name, or paste a ComicVine volume or issue ID (4050-12345 or 4000-12345), a link to either, or a Metron series URL."
 msgstr "按名称搜索，或粘贴 ComicVine 卷 ID 或期 ID（4050-12345 或 4000-12345）、其中任一项的链接，或 Metron 系列 URL。"
 
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "Search by title, author or ISBN, or import an EPUB."
+msgstr ""
+
 #: src/components/ai/ChatThreadList.tsx
 msgid "Search chats"
 msgstr "搜索聊天"
@@ -8273,8 +8672,8 @@ msgid "Search comics"
 msgstr "搜索漫画"
 
 #: src/pages/SearchPage.tsx
-msgid "Search comics by title, or paste a ComicVine or MangaDex link"
-msgstr "按标题搜索漫画，或粘贴 ComicVine 或 MangaDex 链接"
+msgid "Search comics by title or ComicVine link"
+msgstr ""
 
 #: src/pages/SeriesDetailPage.tsx
 msgid "Search configuration needs attention"
@@ -8295,6 +8694,15 @@ msgstr "搜索延迟不能少于 {minimum} 秒。"
 #: src/components/releases/MyReleasesView.tsx
 msgid "Search did not start for the wanted issues"
 msgstr "待获取刊物的搜索没有开始"
+
+#: src/components/layout/AppSidebar.tsx
+#: src/pages/SearchPage.tsx
+msgid "Search ebooks"
+msgstr ""
+
+#: src/components/layout/CommandPalette.tsx
+msgid "Search ebooks for “{query}”"
+msgstr ""
 
 #: src/components/settings/ProwlarrSettings.tsx
 msgid "Search every indexer in Prowlarr with one request. Prowlarr skips indexers it knows are failing and counts Comicarr's searches toward each indexer's limits."
@@ -8376,8 +8784,8 @@ msgid "Search manga"
 msgstr "搜索日漫"
 
 #: src/pages/SearchPage.tsx
-msgid "Search manga by title, or paste a ComicVine or MangaDex link"
-msgstr "按标题搜索日漫，或粘贴 ComicVine 或 MangaDex 链接"
+msgid "Search manga by title or MangaDex link"
+msgstr ""
 
 #: src/pages/SeriesDetailPage.tsx
 msgid "Search missing issues"
@@ -8396,6 +8804,10 @@ msgstr "立即搜索"
 #: src/components/queue/WantedPacingBanner.tsx
 msgid "Search now…"
 msgstr "立即搜索…"
+
+#: src/pages/SearchPage.tsx
+msgid "Search Open Library by title, author or ISBN."
+msgstr ""
 
 #: src/components/layout/AppSidebar.tsx
 msgid "Search or add"
@@ -8445,6 +8857,10 @@ msgstr "搜索提供方已更改"
 #: src/components/series/SeriesSearchProviders.tsx
 msgid "Search providers follow the global order again"
 msgstr "搜索提供方已恢复为全局顺序"
+
+#: src/pages/EbookDetailPage.tsx
+msgid "Search releases"
+msgstr ""
 
 #: src/pages/SeriesDetailPage.tsx
 msgid "Search result"
@@ -8539,6 +8955,10 @@ msgstr "已搜索 Metron"
 msgid "Searched MyAnimeList"
 msgstr "已搜索 MyAnimeList"
 
+#: src/pages/SearchPage.tsx
+msgid "Searched Open Library"
+msgstr ""
+
 #: src/components/series/SeriesSearchProviders.tsx
 msgid "Searches for this series try providers from the top down. Untick a provider to skip it for this series only."
 msgstr "此系列的搜索会从上到下尝试各提供方。取消勾选某个提供方即可仅对此系列跳过它。"
@@ -8569,6 +8989,10 @@ msgstr "正在搜索 {label}"
 #: src/components/series/IssueStory.tsx
 msgid "Searching for this issue again."
 msgstr "正在重新搜索这一期。"
+
+#: src/pages/EbookDetailPage.tsx
+msgid "Searching indexers…"
+msgstr ""
 
 #: src/components/activity/timeline/attentionStage.ts
 msgid "Searching is blocked right now. Check Activity → Health for the cause."
@@ -8610,6 +9034,10 @@ msgstr "请查看该版本的发布页面了解其说明和安装包。"
 msgid "Select {ComicName}"
 msgstr "选择 {ComicName}"
 
+#: src/components/ebooks/ImportEpubs.tsx
+msgid "Select {fileName}"
+msgstr ""
+
 #: src/pages/AttentionPage.tsx
 msgid "Select {issue_label}"
 msgstr "选择 {issue_label}"
@@ -8628,6 +9056,10 @@ msgstr "选择 {series_name}"
 msgid "Select {series}"
 msgstr "选择 {series}"
 
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "Select {title}"
+msgstr ""
+
 #: src/components/import/LibraryScanResults.tsx
 msgid "Select All"
 msgstr "全选"
@@ -8639,6 +9071,10 @@ msgstr "全选 {count} 项"
 #: src/pages/AttentionPage.tsx
 msgid "Select all {member_count} in {series_label}"
 msgstr "全选 {series_label} 中的 {member_count} 项"
+
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "Select all ebooks on page"
+msgstr ""
 
 #: src/components/import/importColumns.tsx
 #: src/components/queue/upcomingColumns.tsx
@@ -8841,6 +9277,7 @@ msgstr "已设置。正在等待首次连接检查，几分钟内就会运行。
 #: src/components/activity/health/HealthView.tsx
 #: src/components/layout/AppSidebar.tsx
 #: src/components/layout/CommandPalette.tsx
+#: src/pages/EbookDetailPage.tsx
 #: src/pages/SeriesDetailPage.tsx
 #: src/pages/SettingsPage.tsx
 msgid "Settings"
@@ -9043,6 +9480,10 @@ msgstr "软链接"
 msgid "Some changes could not be completed."
 msgstr "部分更改未能完成。"
 
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "Some imported files are missing on disk."
+msgstr ""
+
 #: src/pages/WantedPage.tsx
 msgid "Some Wanted issues were queued, but others need attention."
 msgstr "部分待获取刊物已加入队列，但其他的需要关注。"
@@ -9059,6 +9500,7 @@ msgstr "出错了"
 msgid "Something went wrong."
 msgstr "出错了。"
 
+#: src/components/ebooks/EbookLibrary.tsx
 #: src/components/queue/WantedBySeries.tsx
 #: src/components/releases/IndustryReleasesView.tsx
 msgid "Sort"
@@ -9136,6 +9578,7 @@ msgstr "状态"
 msgid "status"
 msgstr "状态"
 
+#: src/components/ebooks/EbookLibrary.tsx
 #: src/components/queue/upcomingColumns.tsx
 #: src/components/queue/wantedColumns.tsx
 #: src/components/series/SeriesFilters.tsx
@@ -9657,6 +10100,10 @@ msgstr "这也会移除其中的图片。"
 msgid "This arc reads through series you don't track yet. Add them and Comicarr marks just the issues the arc needs as Wanted."
 msgstr "此故事线涉及你尚未跟踪的系列。添加它们后，Comicarr 只会将故事线需要的期刊标记为待获取。"
 
+#: src/pages/EbookDetailPage.tsx
+msgid "This book is no longer in the library."
+msgstr ""
+
 #: src/components/releases/MyReleasesView.tsx
 #: src/pages/WantedPage.tsx
 msgid "This can take several minutes."
@@ -9697,6 +10144,10 @@ msgstr "此预览已冻结到下方的清单中。"
 #: src/components/releases/MangaAddDialog.tsx
 msgid "This release comes from MangaUpdates, so Comicarr looks for the same series in your manga provider. Pick the match to add."
 msgstr "此发布来自 MangaUpdates，因此 Comicarr 会在你的日漫提供方中查找同一系列。请选择要添加的匹配。"
+
+#: src/components/ebooks/BookManagement.tsx
+msgid "This removes the request from your ebook library."
+msgstr ""
 
 #: src/components/settings/AcquisitionHealthTab.tsx
 msgid "This repair owns the fence; wait for durable progress before another action."
@@ -9791,9 +10242,23 @@ msgstr "超时（秒）"
 msgid "title"
 msgstr "标题"
 
+#: src/components/ebooks/BookManagement.tsx
+#: src/components/ebooks/EbookLibrary.tsx
 #: src/components/releases/IndustryReleasesView.tsx
 msgid "Title"
 msgstr "标题"
+
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "Title (A-Z)"
+msgstr ""
+
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "Title (Z-A)"
+msgstr ""
+
+#: src/pages/SearchPage.tsx
+msgid "Title, author or ISBN"
+msgstr ""
 
 #: src/components/settings/NotificationsTab.tsx
 msgid "To Address"
@@ -9825,6 +10290,7 @@ msgstr "来自 BotFather 的令牌"
 #: src/components/settings/DownloadClientsTab.tsx
 #: src/components/settings/ProviderOrderSettings.tsx
 #: src/lib/downloadClients.ts
+#: src/pages/EbookDetailPage.tsx
 msgid "Torrent"
 msgstr "种子"
 
@@ -9884,6 +10350,14 @@ msgstr "记录纸质本"
 msgid "Tracked"
 msgstr "已跟踪"
 
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "Tracked downloads"
+msgstr ""
+
+#: src/pages/ActivityPage.tsx
+msgid "Tracked ebook downloads and requests that need review"
+msgstr ""
+
 #: src/components/releases/ReleaseReviewSheet.tsx
 msgid "Tracked issue"
 msgstr "已跟踪的期刊"
@@ -9899,6 +10373,10 @@ msgstr "Transmission 默认值"
 #: src/components/settings/LogsTab.tsx
 msgid "Truncated: newest whole records only (up to {limit} records / 8 MiB)"
 msgstr "已截断：仅显示最新的完整记录（最多 {limit} 条记录 / 8 MiB）"
+
+#: src/components/ebooks/EbookSettings.tsx
+msgid "Trusted descriptor hosts"
+msgstr ""
 
 #: src/components/activity/timeline/TimelineView.tsx
 #: src/pages/ActivityPage.tsx
@@ -9993,6 +10471,10 @@ msgstr "无法加载下载历史"
 #: src/pages/ActivityPage.tsx
 msgid "Unable to load download queue"
 msgstr "无法加载下载队列"
+
+#: src/pages/EbookDetailPage.tsx
+msgid "Unable to load ebook"
+msgstr ""
 
 #: src/pages/ActivityPage.tsx
 msgid "Unable to load in-flight work"
@@ -10145,6 +10627,10 @@ msgstr "无法访问"
 msgid "Unreachable"
 msgstr "无法访问"
 
+#: src/components/ebooks/EbookDisplay.tsx
+msgid "Unrequested"
+msgstr ""
+
 #: src/pages/AttentionPage.tsx
 msgid "unresolved only · History keeps the full ledger"
 msgstr "仅未解决 · 历史保留完整台账"
@@ -10208,6 +10694,10 @@ msgstr "已更新"
 #: src/components/settings/AboutTab.tsx
 msgid "Updates"
 msgstr "更新"
+
+#: src/pages/EbookDetailPage.tsx
+msgid "Updating book…"
+msgstr ""
 
 #: src/lib/updateGuidance.ts
 msgid "Upgrade this source install to {tag} from the GitHub release (reinstall or replace the tree from that tag). Do not run in-app tarball overwrite commands."
@@ -10286,6 +10776,7 @@ msgstr "在 API 请求和集成中使用此密钥"
 #: src/components/settings/ProviderOrderSettings.tsx
 #: src/components/settings/ProwlarrSettings.tsx
 #: src/lib/downloadClients.ts
+#: src/pages/EbookDetailPage.tsx
 msgid "Usenet"
 msgstr "Usenet"
 
@@ -10393,7 +10884,7 @@ msgstr "通过 {actor}"
 msgid "via MCP"
 msgstr "通过 MCP"
 
-#: src/components/series/SeriesTable.tsx
+#: src/components/series/LibraryControls.tsx
 #: src/pages/SearchPage.tsx
 msgid "View"
 msgstr "视图"
@@ -10413,6 +10904,10 @@ msgstr "在书库中查看"
 #: src/pages/SeriesDetailPage.tsx
 msgid "View on {site}"
 msgstr "在 {site} 上查看"
+
+#: src/pages/EbookDetailPage.tsx
+msgid "View on Open Library"
+msgstr ""
 
 #: src/components/layout/PageHeader.tsx
 msgid "View toggles"
@@ -10499,6 +10994,8 @@ msgstr "重新获取第 {number} 卷"
 msgid "wanted"
 msgstr "待获取"
 
+#: src/components/ebooks/EbookDisplay.tsx
+#: src/components/ebooks/EbookLibrary.tsx
 #: src/components/layout/AppSidebar.tsx
 #: src/components/layout/CommandPalette.tsx
 #: src/components/layout/MobileTabBar.tsx
@@ -10509,6 +11006,7 @@ msgstr "待获取"
 #: src/components/storyarcs/ArcIssueRow.tsx
 #: src/lib/issueLedger.ts
 #: src/lib/statusTone.ts
+#: src/pages/EbookDetailPage.tsx
 #: src/pages/SeriesDetailPage.tsx
 #: src/pages/WantedPage.tsx
 msgid "Wanted"
@@ -10517,6 +11015,14 @@ msgstr "待获取"
 #: src/components/ui/EmptyState.tsx
 msgid "WANTED · EMPTY"
 msgstr "待获取 · 空"
+
+#: src/pages/EbooksPage.tsx
+msgid "Wanted ebooks"
+msgstr ""
+
+#: src/pages/EbooksPage.tsx
+msgid "Wanted issues"
+msgstr ""
 
 #: src/components/queue/WantedBySeries.tsx
 msgid "Wanted series"
@@ -10733,6 +11239,10 @@ msgstr "在全部完成之前，仪表盘会将此列表保留在“需要你处
 #: src/pages/ChatPage.tsx
 msgid "Your draft is intact. Choose a vision-capable model in AI Settings."
 msgstr "你的草稿完好无损。请在 AI 设置中选择支持视觉的模型。"
+
+#: src/components/ebooks/EbookLibrary.tsx
+msgid "Your ebook library is empty"
+msgstr ""
 
 #: src/components/onboarding/OnboardingDialog.tsx
 msgid "Your library is ready."

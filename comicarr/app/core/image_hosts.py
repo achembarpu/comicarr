@@ -26,6 +26,7 @@ because ``middleware`` may not import from a domain package.
 ALLOWED_IMAGE_DOMAINS = frozenset(
     {
         "comicvine.gamespot.com",
+        "covers.openlibrary.org",
         "static.metron.cloud",
         "uploads.mangadex.org",
         "cdn.mangaupdates.com",

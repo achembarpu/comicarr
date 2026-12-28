@@ -1,3 +1,4 @@
+import EbookLibrary from "@/components/ebooks/EbookLibrary";
 import { ph, t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { StatusDot } from "@/components/ui/status-dot";
@@ -109,7 +110,10 @@ export default function ActivityPage() {
   const currentView: ActivityView =
     searchParams.get("state") === "in_flight"
       ? "in_flight"
-      : rawView === "history" || rawView === "queue" || rawView === "health"
+      : rawView === "ebooks" ||
+          rawView === "history" ||
+          rawView === "queue" ||
+          rawView === "health"
         ? rawView
         : "timeline";
 
@@ -117,6 +121,10 @@ export default function ActivityPage() {
   const scope_id = searchParams.get("scope_id");
 
   const setView = (view: ActivityView) => {
+    if (view === "ebooks" || currentView === "ebooks") {
+      setSearchParams(view === "in_flight" ? { state: "in_flight" } : { view });
+      return;
+    }
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
       if (view === "in_flight") {
@@ -132,15 +140,17 @@ export default function ActivityPage() {
   };
 
   const meta =
-    currentView === "timeline"
-      ? t`Everything Comicarr did, and what went wrong`
-      : currentView === "in_flight"
-        ? t`Searches running now and downloads on their way in`
-        : currentView === "queue"
-          ? t`Direct downloads, live`
-          : currentView === "health"
-            ? t`Background jobs and connections, and whether each one is working`
-            : t`Every download, newest first`;
+    currentView === "ebooks"
+      ? t`Tracked ebook downloads and requests that need review`
+      : currentView === "timeline"
+        ? t`Everything Comicarr did, and what went wrong`
+        : currentView === "in_flight"
+          ? t`Searches running now and downloads on their way in`
+          : currentView === "queue"
+            ? t`Direct downloads, live`
+            : currentView === "health"
+              ? t`Background jobs and connections, and whether each one is working`
+              : t`Every download, newest first`;
 
   return (
     <PageShell scroll="own">
@@ -149,6 +159,7 @@ export default function ActivityPage() {
       <ActivityTabs active={currentView} onSelect={setView} />
 
       <div className="flex-1 min-h-0 flex flex-col">
+        {currentView === "ebooks" && <EbookLibrary scope="downloading" />}
         {currentView === "health" && <HealthView />}
         {currentView === "timeline" && (
           <TimelineView scope_type={scope_type} scope_id={scope_id} />

@@ -1,23 +1,13 @@
 import { ph, plural, t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { statusTone } from "@/lib/statusTone";
-import { SEGMENTED_GROUP, SEGMENTED_ITEM } from "@/lib/segmented";
+import { LibraryView, SortHeader } from "./LibraryControls";
+import { libraryGrid } from "@/lib/libraryView";
 import { useState, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { createColumnHelper, type SortingState } from "@tanstack/react-table";
 import { useQueryStates, parseAsStringLiteral } from "nuqs";
-import {
-  Trash2,
-  Pause,
-  Play,
-  X,
-  LayoutList,
-  LayoutGrid,
-  ChevronUp,
-  ChevronDown,
-  ChevronsUpDown,
-  ImageOff,
-} from "lucide-react";
+import { Trash2, Pause, Play, X, ImageOff } from "lucide-react";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -66,8 +56,6 @@ const STATUS_COLUMN = "Status";
 
 const columnHelper = createColumnHelper<ComicarrTableFeatures, Comic>();
 
-const LIBRARY_VIEW_KEY = "comicarr-library-view";
-
 const seriesParams = {
   type: parseAsStringLiteral(["comic", "manga", "magazine"] as const),
   progress: parseAsStringLiteral(["0", "partial", "100"] as const),
@@ -110,14 +98,7 @@ export default function SeriesTable({
   const progressFilter: ProgressFilter = params.progress ?? "all";
   const statusFilter: StatusFilter = params.status ?? "all";
 
-  let savedView: "grid" | "list" = "list";
-  try {
-    savedView =
-      localStorage.getItem(LIBRARY_VIEW_KEY) === "grid" ? "grid" : "list";
-  } catch {
-    // Blocked storage falls back to list.
-  }
-  const isGridView = (params.view ?? savedView) === "grid";
+  const isGridView = libraryGrid(params.view);
   const pageSize = isGridView ? 24 : 20;
 
   const hasMagazines = useMemo(
@@ -367,41 +348,13 @@ export default function SeriesTable({
           sortLabel={sortLabel}
         />
 
-        <div
-          role="group"
-          aria-label={t`View`}
-          className={`order-4 shrink-0 ${SEGMENTED_GROUP}`}
-        >
-          {(
-            [
-              ["grid", t`Grid`, LayoutGrid, t`Grid view`],
-              ["list", t`List`, LayoutList, t`List view`],
-            ] as const
-          ).map(([value, label, Icon, viewLabel]) => {
-            const pressed = value === "grid" ? isGridView : !isGridView;
-            return (
-              <button
-                key={value}
-                type="button"
-                onClick={() => {
-                  try {
-                    localStorage.setItem(LIBRARY_VIEW_KEY, value);
-                  } catch {
-                    // Blocked storage must not stop the view change.
-                  }
-                  setParams({ view: value === "grid" ? "grid" : null });
-                  clearSelection();
-                }}
-                className={SEGMENTED_ITEM}
-                aria-label={viewLabel}
-                aria-pressed={pressed}
-              >
-                <Icon className="size-3.5" aria-hidden="true" />
-                {label}
-              </button>
-            );
-          })}
-        </div>
+        <LibraryView
+          isGridView={isGridView}
+          onChange={(value) => {
+            setParams({ view: value === "grid" ? "grid" : null });
+            clearSelection();
+          }}
+        />
       </div>
 
       {/* Bulk action bar */}
@@ -604,46 +557,6 @@ function columnIdToLabel(id: string): string {
     default:
       return id;
   }
-}
-
-interface SortHeaderProps {
-  label: string;
-  active: boolean;
-  desc: boolean | "" | undefined;
-  onClick: () => void;
-  align?: "left" | "right";
-}
-
-function SortHeader({
-  label,
-  active,
-  desc,
-  onClick,
-  align = "left",
-}: SortHeaderProps) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`group/sort inline-flex items-center gap-1 uppercase tracking-[0.04em] hover:text-foreground ${
-        align === "right" ? "flex-row-reverse" : ""
-      } ${active ? "text-foreground" : ""}`}
-    >
-      <span>{label}</span>
-      {active ? (
-        desc ? (
-          <ChevronDown className="w-3 h-3" aria-hidden />
-        ) : (
-          <ChevronUp className="w-3 h-3" aria-hidden />
-        )
-      ) : (
-        <ChevronsUpDown
-          className="w-3 h-3 opacity-0 transition-opacity group-hover/sort:opacity-60"
-          aria-hidden
-        />
-      )}
-    </button>
-  );
 }
 
 interface SeriesRowProps {
