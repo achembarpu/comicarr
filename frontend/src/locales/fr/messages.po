@@ -1403,6 +1403,10 @@ msgstr "Ajouter {name} dans un dossier"
 msgid "Add {title}"
 msgstr "Ajouter {title}"
 
+#: src/pages/SearchPage.tsx
+msgid "Add a Comic Vine API key in Settings → Sources and keys to search comics."
+msgstr ""
+
 #: src/components/storyarcs/ArcSearch.tsx
 msgid "Add a Comic Vine API key in Settings → Sources and keys to search story arcs."
 msgstr "Ajoutez une clé d’API Comic Vine dans Paramètres → Sources et clés pour rechercher des arcs narratifs."
@@ -2685,6 +2689,7 @@ msgid "Comic Vine API key must be 40 characters"
 msgstr "La clé d’API Comic Vine doit comporter 40 caractères"
 
 #: src/components/storyarcs/ArcSearch.tsx
+#: src/pages/SearchPage.tsx
 msgid "Comic Vine API key required"
 msgstr "Clé d’API Comic Vine requise"
 
@@ -7043,6 +7048,7 @@ msgstr "Ouvrir la série"
 
 #: src/components/activity/attention/SystemProblems.tsx
 #: src/components/storyarcs/ArcSearch.tsx
+#: src/pages/SearchPage.tsx
 msgid "Open Sources and keys"
 msgstr "Ouvrir Sources et clés"
 
@@ -7354,6 +7360,7 @@ msgid "Provider"
 msgstr "Fournisseur"
 
 #: src/components/storyarcs/ArcSearch.tsx
+#: src/pages/SearchPage.tsx
 msgid "PROVIDER · NOT CONFIGURED"
 msgstr "FOURNISSEUR · NON CONFIGURÉ"
 
@@ -8251,6 +8258,10 @@ msgstr "Exécution…"
 #: src/components/settings/DownloadClientsTab.tsx
 msgid "SABnzbd API key"
 msgstr "Clé d’API SABnzbd"
+
+#: src/components/activity/timeline/sentences.ts
+msgid "SABnzbd could not complete this release"
+msgstr ""
 
 #: src/components/activity/timeline/sentences.ts
 msgid "SABnzbd no longer has this job (removed from queue or history)"
@@ -9653,6 +9664,18 @@ msgid "The built-in release calendar could not be reached. It needs no setup, an
 msgstr "Le calendrier des sorties intégré est injoignable. Il ne demande aucune configuration, et Comicarr réessaie à la prochaine actualisation."
 
 #: src/components/activity/timeline/sentences.ts
+msgid "the collection could not be written to the library"
+msgstr ""
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the collection download failed"
+msgstr ""
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the collection is no longer in the torrent client"
+msgstr ""
+
+#: src/components/activity/timeline/sentences.ts
 msgid "the comic file wasn't found"
 msgstr "le fichier du comic est introuvable"
 
@@ -9663,6 +9686,10 @@ msgstr "Le planning des comics de cette semaine n’est pas encore disponible, c
 #: src/components/releases/MyReleasesView.tsx
 msgid "The comics pull source hasn't published this week or can't be reached, and none of your series has a release date in it. Try Refresh releases later, or turn off Only my library to see this week's manga."
 msgstr "La source du planning des comics n’a pas publié cette semaine ou est injoignable, et aucune de vos séries n’y a de date de sortie. Essayez Actualiser les sorties plus tard, ou désactivez Ma bibliothèque uniquement pour voir les mangas de la semaine."
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the completed torrent archives could not be copied for post-processing"
+msgstr ""
 
 #: src/lib/healthBand.ts
 msgid "the configured client cannot be verified after a restart"
@@ -9703,6 +9730,10 @@ msgstr "Il manque l’hôte ou la clé d’API du client de téléchargement. Te
 #: src/lib/healthBand.ts
 msgid "the download client is not configured"
 msgstr "le client de téléchargement n’est pas configuré"
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the download did not verify against the tracked collection"
+msgstr ""
 
 #: src/lib/healthBand.ts
 msgid "the download directory is not reachable"
@@ -9860,6 +9891,10 @@ msgstr "impossible de copier le fichier étiqueté dans la bibliothèque"
 #: src/components/activity/timeline/sentences.ts
 msgid "the torrent client no longer has this torrent"
 msgstr "le client torrent n’a plus ce torrent"
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the torrent stalled"
+msgstr ""
 
 #: src/components/activity/timeline/sentences.ts
 msgid "the torrent's hash is invalid"

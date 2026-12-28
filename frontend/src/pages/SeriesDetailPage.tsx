@@ -770,7 +770,7 @@ export default function SeriesDetailPage() {
       ? t`Ended`
       : t`Continuing`;
 
-  const undatedWanted = issues.filter(
+  const undatedWanted = allIssues.filter(
     (issue) =>
       issue.eligibilityReason === "missing_date" &&
       issue.rawAcquisitionIntent === "wanted",

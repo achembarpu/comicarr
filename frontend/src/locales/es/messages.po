@@ -1403,6 +1403,10 @@ msgstr "Añadir {name} a una carpeta"
 msgid "Add {title}"
 msgstr "Añadir {title}"
 
+#: src/pages/SearchPage.tsx
+msgid "Add a Comic Vine API key in Settings → Sources and keys to search comics."
+msgstr ""
+
 #: src/components/storyarcs/ArcSearch.tsx
 msgid "Add a Comic Vine API key in Settings → Sources and keys to search story arcs."
 msgstr "Añade una clave de API de Comic Vine en Ajustes → Fuentes y claves para buscar arcos argumentales."
@@ -2685,6 +2689,7 @@ msgid "Comic Vine API key must be 40 characters"
 msgstr "La clave de API de Comic Vine debe tener 40 caracteres"
 
 #: src/components/storyarcs/ArcSearch.tsx
+#: src/pages/SearchPage.tsx
 msgid "Comic Vine API key required"
 msgstr "Se necesita una clave de API de Comic Vine"
 
@@ -7043,6 +7048,7 @@ msgstr "Abrir serie"
 
 #: src/components/activity/attention/SystemProblems.tsx
 #: src/components/storyarcs/ArcSearch.tsx
+#: src/pages/SearchPage.tsx
 msgid "Open Sources and keys"
 msgstr "Abrir Fuentes y claves"
 
@@ -7354,6 +7360,7 @@ msgid "Provider"
 msgstr "Proveedor"
 
 #: src/components/storyarcs/ArcSearch.tsx
+#: src/pages/SearchPage.tsx
 msgid "PROVIDER · NOT CONFIGURED"
 msgstr "PROVEEDOR · SIN CONFIGURAR"
 
@@ -8251,6 +8258,10 @@ msgstr "Ejecutando…"
 #: src/components/settings/DownloadClientsTab.tsx
 msgid "SABnzbd API key"
 msgstr "Clave de API de SABnzbd"
+
+#: src/components/activity/timeline/sentences.ts
+msgid "SABnzbd could not complete this release"
+msgstr ""
 
 #: src/components/activity/timeline/sentences.ts
 msgid "SABnzbd no longer has this job (removed from queue or history)"
@@ -9653,6 +9664,18 @@ msgid "The built-in release calendar could not be reached. It needs no setup, an
 msgstr "No se pudo contactar con el calendario de lanzamientos integrado. No necesita configuración y Comicarr lo vuelve a intentar en la próxima actualización."
 
 #: src/components/activity/timeline/sentences.ts
+msgid "the collection could not be written to the library"
+msgstr ""
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the collection download failed"
+msgstr ""
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the collection is no longer in the torrent client"
+msgstr ""
+
+#: src/components/activity/timeline/sentences.ts
 msgid "the comic file wasn't found"
 msgstr "no se encontró el archivo del cómic"
 
@@ -9663,6 +9686,10 @@ msgstr "La lista de cómics de esta semana aún no está disponible, así que se
 #: src/components/releases/MyReleasesView.tsx
 msgid "The comics pull source hasn't published this week or can't be reached, and none of your series has a release date in it. Try Refresh releases later, or turn off Only my library to see this week's manga."
 msgstr "La fuente de la lista de cómics no ha publicado esta semana o no se puede acceder a ella, y ninguna de tus series tiene fecha de lanzamiento en ella. Prueba Actualizar lanzamientos más tarde o desactiva Solo mi biblioteca para ver el manga de esta semana."
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the completed torrent archives could not be copied for post-processing"
+msgstr ""
 
 #: src/lib/healthBand.ts
 msgid "the configured client cannot be verified after a restart"
@@ -9703,6 +9730,10 @@ msgstr "Al cliente de descarga le falta el host o la clave de API. Termina de co
 #: src/lib/healthBand.ts
 msgid "the download client is not configured"
 msgstr "el cliente de descarga no está configurado"
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the download did not verify against the tracked collection"
+msgstr ""
 
 #: src/lib/healthBand.ts
 msgid "the download directory is not reachable"
@@ -9860,6 +9891,10 @@ msgstr "no se pudo copiar el archivo etiquetado a la biblioteca"
 #: src/components/activity/timeline/sentences.ts
 msgid "the torrent client no longer has this torrent"
 msgstr "el cliente de torrents ya no tiene este torrent"
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the torrent stalled"
+msgstr ""
 
 #: src/components/activity/timeline/sentences.ts
 msgid "the torrent's hash is invalid"
