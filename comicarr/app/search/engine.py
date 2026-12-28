@@ -417,7 +417,10 @@ def _search_init(
     if unfiltered_pass_active() and _allow_packs_enabled(allow_packs):
         from comicarr.app.downloads import collections
 
-        if collections.enabled(runtime.current().config) and collections.tracked_collection(ComicID):
+        config = runtime.current().config
+        if (collections.enabled(config) or collections.enabled(config, "newznab")) and collections.tracked_collection(
+            ComicID
+        ):
             variants = gen_altnames(ComicName, AlternateSearch, None, smode)
             collection_alias = next(
                 (variant["ComicName"] for variant in variants if variant["ComicName"] != ComicName),
@@ -491,7 +494,10 @@ def _search_init(
                         manga_single_volume = mangadex.is_completed_single_volume(mangadex.get_manga_details(ComicID))
                 logger.fdebug("[SEARCH-MANGA] Generated %d search variations: %s" % (len(manga_terms), manga_terms))
 
-    provider_list = provider_order(initial_run=True, comic_id=ComicID)
+    if not evaluator.review and getattr(runtime.current().config, "TORRENT_STALL_MINUTES", 0):
+        provider_list = provider_order(initial_run=True, comic_id=ComicID, issue_id=IssueID)
+    else:
+        provider_list = provider_order(initial_run=True, comic_id=ComicID)
     if content_type == "manga":
         provider_list = _providers_without_ddl(provider_list)
     findit = {}
@@ -842,7 +848,9 @@ def _search_init(
                 if prov_label and prov_label not in providers_tried:
                     providers_tried.append(prov_label)
                 provider_names = altnames
-                if collection_alias and any(provider.get("type") == "torznab" for provider in current_prov.values()):
+                if collection_alias and any(
+                    provider.get("type") in {"torznab", "newznab"} for provider in current_prov.values()
+                ):
                     provider_names = [
                         *altnames,
                         {"ComicName": collection_alias, "unaltered_ComicName": ComicName, "collection_alias": True},
@@ -1077,7 +1085,7 @@ def _providers_without_ddl(provider_list):
     return filtered
 
 
-def provider_order(initial_run=False, comic_id=None):
+def provider_order(initial_run=False, comic_id=None, issue_id=None):
     from comicarr.app.search.providers import effective_provider_plan, parse_provider_override, runtime_provider_entry
     from comicarr.app.series.queries import get_comic_provider_override
 
@@ -1116,6 +1124,13 @@ def provider_order(initial_run=False, comic_id=None):
     totalproviders = providercount + torproviders + ddls
 
     active_plan = [candidate for candidate in plan if not candidate.blocked]
+    if issue_id:
+        from comicarr.app.downloads.failed import recent_failed_transport
+
+        failed_transport = recent_failed_transport(issue_id, comic_id)
+        if failed_transport:
+            failed_kinds = {"newznab"} if failed_transport == "sabnzbd" else {"torznab", "torrent"}
+            active_plan.sort(key=lambda candidate: candidate.kind in failed_kinds)
     prov_order = [candidate.execution_name for candidate in active_plan]
     torznab_info = [
         {"provider": candidate.execution_name, "info": runtime_provider_entry(candidate)}
@@ -1329,7 +1344,8 @@ def NZB_SEARCH(
         "manga_match_name": manga_match_name,
         "manga_names": tuple((manga_volume_terms or {}).values()),
         "Publisher": Publisher,
-        "verify_collection": evaluator.review and collections.enabled(runtime.current().config),
+        "verify_collection": evaluator.review and collections.enabled(runtime.current().config, provider_stat["type"]),
+        "skip_unseeded": not evaluator.review and bool(getattr(runtime.current().config, "TORRENT_STALL_MINUTES", 0)),
         "collection_canonical_name": unaltered_ComicName if collection_alias else None,
         "collection_publisher": Publisher,
         "manga_search": bool(manga_series_name),
@@ -3239,6 +3255,7 @@ def searcher(
         "nzbname": nzbname,
         "comicname": ComicName,
         "issuenumber": IssueNumber,
+        "id": nzbid,
     }
     journal_release_key = pipeline_journal.release_key(
         journal_issueid,

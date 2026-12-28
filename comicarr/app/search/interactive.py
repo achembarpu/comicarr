@@ -70,7 +70,7 @@ def _series_missing_items(ctx, series_id):
     detail = get_comic_detail(ctx, series_id)
     comic = (detail.get("comic") or [{}])[0]
     undated = is_manga(comic) or bool(openlibrary_comic_id(series_id))
-    if not undated and collections.enabled(ctx.config):
+    if not undated and (collections.enabled(ctx.config) or collections.enabled(ctx.config, "newznab")):
         undated = collections.tracked_collection(series_id) is not None
     return selection_from_detail(detail, include_undated_requests=undated)
 
@@ -769,7 +769,9 @@ def grab_candidate(
         collection = verdict.get("reason_code") == "accepted.collection"
         allow_undated_collection = (
             collection
-            and collections.enabled(ctx.config)
+            and collections.enabled(
+                ctx.config, "newznab" if (public.get("candidate") or {}).get("source_kind") == "usenet" else "torznab"
+            )
             and collections.tracked_collection(entity["series_id"]) is not None
         )
         eligibility = _candidate_eligibility(entity, collection=allow_undated_collection)

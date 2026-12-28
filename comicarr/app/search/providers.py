@@ -87,7 +87,15 @@ def _ordered(config, candidates):
                 return index
         return len(preferred)
 
-    return sorted(candidates, key=lambda candidate: (position(candidate), candidate.name.casefold()))
+    adaptive = bool(getattr(config, "TORRENT_STALL_MINUTES", 0))
+    return sorted(
+        candidates,
+        key=lambda candidate: (
+            position(candidate),
+            adaptive and candidate.kind in {"torznab", "torrent"},
+            candidate.name.casefold(),
+        ),
+    )
 
 
 def parse_provider_override(value) -> dict | None:

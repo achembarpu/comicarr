@@ -8292,6 +8292,10 @@ msgid "SABnzbd API key"
 msgstr "Clé d’API SABnzbd"
 
 #: src/components/activity/timeline/sentences.ts
+msgid "SABnzbd could not complete this release"
+msgstr ""
+
+#: src/components/activity/timeline/sentences.ts
 msgid "SABnzbd no longer has this job (removed from queue or history)"
 msgstr "SABnzbd n’a plus cette tâche (retirée de la file d’attente ou de l’historique)"
 
@@ -9716,6 +9720,10 @@ msgid "the collection could not be written to the library"
 msgstr ""
 
 #: src/components/activity/timeline/sentences.ts
+msgid "the collection download failed"
+msgstr ""
+
+#: src/components/activity/timeline/sentences.ts
 msgid "the collection is no longer in the torrent client"
 msgstr ""
 
@@ -9939,6 +9947,10 @@ msgstr "impossible de copier le fichier étiqueté dans la bibliothèque"
 #: src/components/activity/timeline/sentences.ts
 msgid "the torrent client no longer has this torrent"
 msgstr "le client torrent n’a plus ce torrent"
+
+#: src/components/activity/timeline/sentences.ts
+msgid "the torrent stalled"
+msgstr ""
 
 #: src/components/activity/timeline/sentences.ts
 msgid "the torrent's hash is invalid"

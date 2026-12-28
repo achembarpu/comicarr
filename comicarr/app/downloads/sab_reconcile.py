@@ -179,6 +179,11 @@ def queue_completed_postprocess(row):
     details = recovery_classify.classify_details(current, payload=payload, keep_history=True)
     verdict = details.get("verdict")
     raw_state = details.get("raw_state")
+    if raw_state == "failed_in_sab" and getattr(runtime.current().config, "FAILED_AUTO", False):
+        from comicarr.app.downloads.failed import retry_acquisition
+
+        if retry_acquisition(current, "sab_release_failed"):
+            return {"action": "failed", "release_key": rkey}
     if raw_state == "failed_no_auto_handling":
         recovery.terminalize_failed_completion(current, payload, details)
         recovery.release_sab_history(details.get("nzo_id") or payload.get("nzo_id"), True)

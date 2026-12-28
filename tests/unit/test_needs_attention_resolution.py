@@ -1159,6 +1159,7 @@ def test_reason_to_stage_is_a_function():
             journal.FAILED,
             "fail_reason",
         ),
+        ("comicarr/app/downloads/failed.py", "retry_acquisition", "Failure", journal.FAILED, "reason"),
     }, "a dynamic typed terminal seam changed: %s" % sorted(unresolved)
 
 
