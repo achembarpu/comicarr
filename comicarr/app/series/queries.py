@@ -111,6 +111,64 @@ def with_library_cover_src(row):
     return item
 
 
+def _wanted_issue_filter(comic_id=None):
+    """Keep the operator's intent but exclude covered chapters before counting or paging."""
+    from itertools import groupby
+
+    from comicarr.app.core.tables import manga_volumes
+    from comicarr.app.manga.coverage import volume_ranges
+    from comicarr.app.manga.volumes import COVERING
+
+    wanted = t_issues.c.Status == "Wanted"
+    manga = (
+        select(t_issues.c.ComicID)
+        .join(t_comics, t_comics.c.ComicID == t_issues.c.ComicID)
+        .where(
+            wanted,
+            _KIND_CLAUSES["manga"](),
+            t_issues.c.ComicID.in_(select(manga_volumes.c.ComicID).where(manga_volumes.c.Status.in_(COVERING))),
+        )
+    )
+    if comic_id is not None and str(comic_id).strip():
+        manga = manga.where(t_issues.c.ComicID == str(comic_id).strip())
+    # One metadata read for the whole page, streamed by series. Both the
+    # chapter roster and any unowned volume ends determine the boundaries.
+    candidates = manga.distinct().cte("wanted_manga")
+    roster = select(
+        t_issues.c.ComicID.label("ComicID"),
+        t_issues.c.IssueID,
+        t_issues.c.VolumeNumber,
+        t_issues.c.ChapterNumber,
+        t_issues.c.Status,
+        literal(None).label("LastChapter"),
+    ).join(candidates, candidates.c.ComicID == t_issues.c.ComicID)
+    volumes = select(
+        manga_volumes.c.ComicID,
+        literal(None),
+        manga_volumes.c.VolumeNumber,
+        literal(None),
+        manga_volumes.c.Status,
+        manga_volumes.c.LastChapter,
+    ).join(candidates, candidates.c.ComicID == manga_volumes.c.ComicID)
+    metadata = roster.union_all(volumes).order_by("ComicID")
+    excluded = set()
+    with db.get_engine().connect() as conn:
+        result = conn.execution_options(stream_results=True).execute(metadata).mappings()
+        for _, group in groupby(result, key=lambda row: row["ComicID"]):
+            chapters, ends = [], []
+            for row in group:
+                (chapters if row["IssueID"] is not None else ends).append(row)
+            ranges = volume_ranges(chapters, ends)
+            held = {
+                issue
+                for v in ends
+                if v["Status"] in COVERING
+                for issue in ranges.get(v["VolumeNumber"], {}).get("chapters", ())
+            }
+            excluded.update(row["IssueID"] for row in chapters if row["Status"] == "Wanted" and row["IssueID"] in held)
+    return and_(wanted, t_issues.c.IssueID.not_in(excluded)) if excluded else wanted
+
+
 def _comics_with_wanted():
     """Every series with ``Wanted``, its issues the Wanted page lists.
 
@@ -121,7 +179,7 @@ def _comics_with_wanted():
     # page: SQLite counts before it sorts and applies LIMIT.
     wanted = (
         select(t_issues.c.ComicID, func.count().label("Wanted"))
-        .where(t_issues.c.Status == "Wanted")
+        .where(_wanted_issue_filter())
         .group_by(t_issues.c.ComicID)
         .subquery()
     )
@@ -758,7 +816,7 @@ def get_wanted_issues(limit=None, offset=None, search=None, comic_id=None):
             t_comics.c.ContentKindSetBy,
         )
         .select_from(t_comics.join(t_issues, t_comics.c.ComicID == t_issues.c.ComicID))
-        .where(t_issues.c.Status == "Wanted")
+        .where(_wanted_issue_filter(comic_id))
     )
     if comic_id is not None and str(comic_id).strip():
         stmt = stmt.where(t_issues.c.ComicID == str(comic_id).strip())
