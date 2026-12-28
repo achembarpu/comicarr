@@ -490,7 +490,7 @@ def test_book_claim_does_not_block_unrelated_books_or_allow_root_changes(isolate
 
 
 def test_publication_falls_back_to_native_no_clobber(isolated, monkeypatch):
-    from comicarr.app.ebooks import publication
+    from comicarr.app.common import publication
 
     def no_hardlinks(*_args, **_kwargs):
         raise OSError(errno.EOPNOTSUPP, "fixture filesystem does not support hard links")

@@ -25,6 +25,7 @@ from comicarr.app.common.redaction import redact_sensitive_text
 from comicarr.app.core import db, logger
 from comicarr.app.core.tables import comics, storyarcs
 from comicarr.app.core.workers import start_background_thread
+from comicarr.app.downloads import collections
 from comicarr.app.search import engine as search
 from comicarr.app.search import progress, search_history
 from comicarr.app.search import routes as search_routes
@@ -68,9 +69,10 @@ def _series_missing_items(ctx, series_id):
 
     detail = get_comic_detail(ctx, series_id)
     comic = (detail.get("comic") or [{}])[0]
-    return selection_from_detail(
-        detail, include_undated_requests=is_manga(comic) or bool(openlibrary_comic_id(series_id))
-    )
+    undated = is_manga(comic) or bool(openlibrary_comic_id(series_id))
+    if not undated and collections.enabled(ctx.config):
+        undated = collections.tracked_collection(series_id) is not None
+    return selection_from_detail(detail, include_undated_requests=undated)
 
 
 def _ordered_missing(missing):
@@ -210,7 +212,9 @@ def start_search(ctx, *, actor, browser_session, entity_type, entity_id, mode=No
         entity["missing"] = missing
         if mode == "unfiltered":
             entity["search_mode"] = "unfiltered"
-            entity["targets"] = _ordered_missing(missing)[:1]
+            ordered = _ordered_missing(missing)
+            # Anchor the bare-title search on the numbered run when possible.
+            entity["targets"] = ([item for item in ordered if item["entity_type"] == "issue"] or ordered)[:1]
         else:
             entity["targets"] = _search_targets(missing)
     route_health = search_routes.route_health(ctx)
@@ -665,7 +669,7 @@ def _verification_info(match, entity_type):
     }
 
 
-def _candidate_eligibility(entity):
+def _candidate_eligibility(entity, *, collection=False):
     candidate = series_queries.get_search_candidate_state(
         entity["entity_id"],
         entity_type=entity["entity_type"],
@@ -680,6 +684,7 @@ def _candidate_eligibility(entity):
         digital_date=entity.get("digital_date"),
         issue_date=entity.get("issue_date"),
         allow_undated_request=entity["entity_type"] == "issue",
+        allow_undated_collection=entity["entity_type"] == "issue" and collection,
     )
 
 
@@ -761,7 +766,13 @@ def grab_candidate(
         if error:
             return _release_with_error(engine, candidate, error=error["error"], status_code=error["status_code"])
 
-        eligibility = _candidate_eligibility(entity)
+        collection = verdict.get("reason_code") == "accepted.collection"
+        allow_undated_collection = (
+            collection
+            and collections.enabled(ctx.config)
+            and collections.tracked_collection(entity["series_id"]) is not None
+        )
+        eligibility = _candidate_eligibility(entity, collection=allow_undated_collection)
         if not eligibility.get("status"):
             return _release_with_error(
                 engine,
@@ -818,11 +829,20 @@ def grab_candidate(
         matches = [
             evaluation
             for evaluation in evaluations
-            if _same_candidate_identity(
+            if (evaluation.verdict.get("reason_code") == "accepted.collection") == collection
+            and _same_candidate_identity(
                 candidate["reconstruction"],
                 evaluation_reconstruction(evaluation),
             )
         ]
+        if collection and len(matches) > 1:
+            # Numbered and bare-title passes can return the same tracker item.
+            # Only collapse copies whose persisted release identity and ledger agree.
+            identities = {
+                (match._handoff["collection_release_id"], match._handoff["collection_fingerprint"]) for match in matches
+            }
+            if len(identities) == 1:
+                matches = matches[:1]
         handoff_candidates = handoff_matches(matches, manual_grab=True) if len(matches) == 1 else []
         if not handoff_candidates:
             return _release_with_error(

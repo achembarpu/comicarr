@@ -246,6 +246,8 @@ def derive_release_key(item):
 _PAYLOAD_KEYS = frozenset(
     {
         "issueid",
+        "collection_fingerprint",
+        "collection_release_id",
         "comicid",
         "provider",
         "downloader_type",
@@ -298,6 +300,8 @@ _DOWNLOAD_INFO_KEYS = frozenset({"provider", "id", "nzo_id", "NZBID", "hash", "n
 _IMMUTABLE_PAYLOAD_KEYS = frozenset(
     {
         "issueid",
+        "collection_fingerprint",
+        "collection_release_id",
         "comicid",
         "provider",
         "downloader_type",
@@ -465,13 +469,22 @@ def _try_reset_terminal_attempt(conn, key, stage, new_rank, upd_values):
 
     previous_row = conn.execute(select(pipeline_journal).where(pipeline_journal.c.release_key == key)).fetchone()
     previous = previous_row._mapping.get("stage") if previous_row is not None else None
+    allow_collection_cancelled = (
+        previous == CANCELLED
+        and stage == RESERVED
+        and bool(load_payload(previous_row._mapping.get("payload_json")).get("collection_fingerprint"))
+    )
     allow_post_processed = previous == POST_PROCESSED and not _library_holds_issue(
         conn, previous_row._mapping.get("issueid") if previous_row is not None else None
     )
     reset = conn.execute(
         update(pipeline_journal)
         .where(pipeline_journal.c.release_key == key)
-        .where(_supersedable_terminal_predicate(allow_post_processed=allow_post_processed))
+        .where(
+            _supersedable_terminal_predicate(
+                allow_post_processed=allow_post_processed, allow_collection_cancelled=allow_collection_cancelled
+            )
+        )
         .values(fail_reason=None, status=None, hash=None, **upd_values)
     )
     if reset.rowcount:
@@ -483,7 +496,7 @@ def _try_reset_terminal_attempt(conn, key, stage, new_rank, upd_values):
     return False
 
 
-def _supersedable_terminal_predicate(*, allow_post_processed=False):
+def _supersedable_terminal_predicate(*, allow_post_processed=False, allow_collection_cancelled=False):
     """SQL for "this terminal row may be superseded by a fresh re-snatch"."""
 
     clauses = [
@@ -495,6 +508,8 @@ def _supersedable_terminal_predicate(*, allow_post_processed=False):
     ]
     if allow_post_processed:
         clauses.append(pipeline_journal.c.stage == POST_PROCESSED)
+    if allow_collection_cancelled:
+        clauses.append(pipeline_journal.c.stage == CANCELLED)
     return or_(*clauses)
 
 
@@ -580,30 +595,35 @@ def _apply_transition(conn, key, stage, new_rank, fields, payload, when, only_at
     existing_payload = (
         sanitize_payload(load_payload(existing_row._mapping.get("payload_json"))) if existing_row is not None else None
     )
+    collection_reservation = (
+        stage == RESERVED
+        and bool((payload or {}).get("collection_fingerprint"))
+        and bool((existing_payload or {}).get("collection_fingerprint"))
+        and payload.get("comicid") == existing_payload.get("comicid")
+    )
+    if collection_reservation and not is_terminal(existing_row._mapping.get("stage")):
+        return False
     new_attempt = (
         existing_row is not None
-        and _is_supersedable_terminal(existing_row._mapping, conn=conn)
+        and (
+            _is_supersedable_terminal(existing_row._mapping, conn=conn)
+            or (collection_reservation and existing_row._mapping.get("stage") == CANCELLED)
+        )
         and stage in _RESNATCH_STAGES
     )
     if new_attempt:
+        identity_keys = {"comicid", "comicname"}
+        if not collection_reservation:
+            identity_keys |= {"issueid", "provider", "nzbname", "issuenumber", "mode"}
         existing_payload = {
-            key_name: value
-            for key_name, value in (existing_payload or {}).items()
-            if key_name in {"issueid", "comicid", "provider", "nzbname", "comicname", "issuenumber", "mode"}
+            key_name: value for key_name, value in (existing_payload or {}).items() if key_name in identity_keys
         }
     merged_payload, conflict = _merge_payload(existing_payload, payload)
     if existing_row is not None and not conflict:
         values = existing_row._mapping
-        conflict_fields = (
-            ("issueid", "provider")
-            if new_attempt
-            else (
-                "issueid",
-                "provider",
-                "downloader_type",
-                "hash",
-            )
-        )
+        conflict_fields = ("issueid", "provider", "downloader_type", "hash")
+        if new_attempt:
+            conflict_fields = () if collection_reservation else ("issueid", "provider")
         for field_name in conflict_fields:
             incoming = fields.get(field_name)
             current = values.get(field_name)

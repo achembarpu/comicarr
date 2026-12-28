@@ -42,6 +42,10 @@ __all__ = ["EvaluationSession", "EvaluationBatch", "ReleaseCandidateEvaluation"]
 
 _REASON_DEFINITIONS = {
     "accepted.issue": ("Accepted issue match", False, "accepted"),
+    "accepted.collection": ("Collection coverage will be checked after download", False, "accepted"),
+    "blocked.collection_in_progress": ("This series already has a collection download in progress", False, "blocked"),
+    "blocked.collection_cancelled": ("This collection attempt was cancelled", False, "blocked"),
+    "blocked.collection_failed": ("This release already failed collection verification", False, "blocked"),
     "accepted.pack": ("Accepted pack match", False, "accepted"),
     "ignored.search_word": ("Contains a configured ignored word", True, "rejected"),
     "ignored.video_release": ("Looks like a video release", True, "rejected"),
@@ -369,7 +373,7 @@ class EvaluationSession:
                 except (TypeError, ValueError):
                     continue
 
-        return {
+        candidate = {
             "title": str(self._entry_value(entry, "title") or "Untitled release"),
             "provider": provider,
             "source_kind": source_kind,
@@ -378,6 +382,10 @@ class EvaluationSession:
             "pack": bool(self._entry_value(entry, "pack", False)),
             "metrics": metrics,
         }
+        indexer = self._entry_value(entry, "indexer")
+        if isinstance(indexer, str) and re.fullmatch(r"[\w .&()'!-]{1,80}", indexer):
+            candidate["indexer"] = indexer
+        return candidate
 
     @staticmethod
     def _verdict(reason_code, match_kind="none"):
@@ -442,13 +450,88 @@ class EvaluationSession:
         reconstruction_hint["provider_type"] = provider_stat.get("type") or reconstruction_hint.get("provider_type")
         if provider_stat.get("id") is not None:
             reconstruction_hint["provider_config_id"] = provider_stat["id"]
-        reason_code = "accepted.pack" if accepted.match_kind == "pack" else "accepted.issue"
+        if match.get("collection_fingerprint"):
+            candidate["pack"] = True
+            reason_code = "accepted.collection"
+        else:
+            reason_code = "accepted.pack" if accepted.match_kind == "pack" else "accepted.issue"
         return ReleaseCandidateEvaluation(
             candidate,
             self._verdict(reason_code, match_kind=accepted.match_kind),
             _handoff=accepted._handoff,
             reconstruction_hint=reconstruction_hint,
         )
+
+    def _collection_pack(self, title, match_name, entry, info):
+        if info.get("smode") in {"want_ann", "story_arc"}:
+            return None, None
+        from comicarr.app.downloads import collections, journal
+        from comicarr.app.search.packs import (
+            collection_series_name,
+            complete_series_label,
+            credited_collection_title,
+            parse_collection_range,
+        )
+
+        label = collection_series_name(title)
+        if info.get("verify_collection") and not label:
+            label = complete_series_label(title, info.get("collection_publisher"))
+        names = (match_name, info.get("collection_canonical_name") or match_name)
+        claims = (label,)
+        if label and info.get("verify_collection"):
+            claims += (credited_collection_title(label),)
+        labeled = any(series_titles_match(claim, name) for claim in claims if claim for name in names)
+        numbered = parse_collection_range(title) if not label and info.get("verify_collection") else None
+        if not labeled and not (
+            numbered
+            and numbered["kind"] in {"issue", "volume"}
+            and any(series_titles_match(numbered["series"], name) for name in names)
+        ):
+            return None, None
+
+        provider = info["provider_stat"]
+        tracked = (
+            collections.tracked_collection(info["ComicID"])
+            if info.get("verify_collection") and provider["type"] == "torznab"
+            else None
+        )
+        if tracked is None:
+            if labeled:
+                self._reject("rejected.unverified_collection")
+            return None, None
+        _series, records, signature = tracked
+        full_range = f"1-{len(records)}"
+        if numbered and numbered["issues"] != full_range:
+            return None, None
+
+        if re.search(
+            r"\b(?:french|german|spanish|italian|dutch|portuguese|japanese|chinese|russian|polish)\b", title, re.I
+        ):
+            self._reject("rejected.series_mismatch")
+        prior = journal.read_one(collections.release_key(info["ComicID"])) or {}
+        if prior and not journal.is_terminal(prior["stage"]):
+            self._reject("blocked.collection_in_progress")
+        from comicarr.app.search import prowlarr
+
+        # Prowlarr's identity includes the underlying indexer and survives a
+        # regenerated download URL. Other Torznab providers usually supply a GUID.
+        identity = entry.get("id") if not prowlarr.is_download_link(entry["link"]) else None
+        identity = identity or generate_id(provider, entry["link"], info["ComicName"], guid=entry.get("id"))
+        release_id = collections.candidate_id(provider.get("id"), identity)
+        previous = journal.load_payload(prior.get("payload_json")) or {}
+        if previous.get("collection_release_id") == release_id:
+            if prior.get("stage") == journal.FAILED:
+                self._reject("blocked.collection_failed")
+            if prior.get("stage") == journal.CANCELLED:
+                self._reject("blocked.collection_cancelled")
+        return {
+            "series": match_name,
+            "issues": full_range,
+            "kind": "collection",
+            "year": None,
+            "booktype": info["booktype"],
+            "collection_release_id": release_id,
+        }, signature
 
     def _match_entry(self, entry, is_info):
         if is_info:
@@ -496,6 +579,7 @@ class EvaluationSession:
         except Exception:
             pack = False
         detected_pack = None
+        collection_fingerprint = None
 
         alt_match = False
 
@@ -618,7 +702,11 @@ class EvaluationSession:
             and (catalog_album or is_info.get("manga_search"))
             and all(value in (None, "", "0000-00-00") for value in (StoreDate, IssueDate, digitaldate))
         )
-        if UseFuzzy == "1" or manga_volume_pass or undated_manual_catalog_title:
+        if not pack and allow_packs and not manga_release and "DDL" not in nzbprov:
+            detected_pack, collection_fingerprint = self._collection_pack(ComicTitle, match_name, entry, is_info)
+        if is_info.get("collection_canonical_name") and not collection_fingerprint:
+            self._reject("rejected.series_mismatch")
+        if UseFuzzy == "1" or manga_volume_pass or undated_manual_catalog_title or collection_fingerprint:
             if manga_volume_pass:
                 # The store-date comparison exists because a periodical's issue
                 # NUMBER recycles across runs -- #6 of a 2016 run and #6 of a
@@ -790,7 +878,7 @@ class EvaluationSession:
             }
 
         else:
-            if pack is not True and allow_packs and "DDL" not in nzbprov:
+            if detected_pack is None and pack is not True and allow_packs and "DDL" not in nzbprov:
                 from comicarr.app.search.packs import (
                     parse_numberless_single_volume_title,
                     parse_pack_title,
@@ -809,12 +897,6 @@ class EvaluationSession:
                         detected_pack = None
                 if detected_pack is None and manga_release:
                     detected_pack = parse_series_pack_title(ComicTitle)
-            if detected_pack is None and allow_packs:
-                from comicarr.app.search.packs import collection_series_name
-
-                collection = collection_series_name(ComicTitle)
-                if collection and series_titles_match(collection, match_name):
-                    self._reject("rejected.unverified_collection")
             if detected_pack is not None:
                 pack_series = detected_pack["series"]
                 if manga_release:
@@ -833,7 +915,7 @@ class EvaluationSession:
                 if "filename" not in entry:
                     entry["filename"] = entry["title"]
                 dynamic_name = None
-                if not manga_release:
+                if not manga_release and not collection_fingerprint:
                     dynamic_name = filechecker.FileChecker().dynamic_replace(pack_series)["mod_seriesname"]
                 parsed_comic = {
                     "booktype": detected_pack["booktype"],
@@ -914,7 +996,7 @@ class EvaluationSession:
             "booktype: %s / parsed_booktype: %s [ignore_booktype: %s]"
             % (booktype, parsed_comic["booktype"], ignore_booktype)
         )
-        if manga_release or catalog_album:
+        if manga_release or catalog_album or collection_fingerprint:
             filecomic = {
                 "process_status": "match",
                 "justthedigits": parsed_comic["issue_number"],
@@ -1245,10 +1327,10 @@ class EvaluationSession:
         if pack is True and any(["DDL" in nzbprov, detected_pack is not None]):
             logger.fdebug("[PACK-QUEUE] %s Pack detected for %s." % (nzbprov, entry["filename"]))
 
-            pack_issuelist = None
+            pack_issuelist = detected_pack["issues"] if collection_fingerprint else None
             issueid_info = None
             try:
-                if not entry["title"].startswith("0-Day Comics Pack"):
+                if not collection_fingerprint and not entry["title"].startswith("0-Day Comics Pack"):
                     pack_issuelist = entry["issues"]
                     pack_kind = detected_pack["kind"] if detected_pack is not None else "issue"
                     pack_ref = entry["id"] if "id" in entry else entry["link"]
@@ -1326,6 +1408,8 @@ class EvaluationSession:
                         "pack": True,
                         "pack_numbers": pack_issuelist,
                         "pack_issuelist": issueid_info,
+                        "collection_fingerprint": collection_fingerprint,
+                        "collection_release_id": (detected_pack or {}).get("collection_release_id"),
                         "modcomicname": entry["title"],
                         "oneoff": oneoff,
                         "nzbprov": nzbprov,

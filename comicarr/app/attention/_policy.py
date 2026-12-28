@@ -26,6 +26,9 @@ STAGE_ACTIONS = {
 ATTENTION_ACTIONS = frozenset(action for actions in STAGE_ACTIONS.values() for action in actions)
 
 REASON_PHRASES = {
+    "collection_download_missing": "the collection is no longer in the torrent client",
+    "collection_coverage_failed": "the download did not verify against the tracked collection",
+    "collection_storage_unavailable": "the collection could not be written to the library",
     "downloaded_invalid_artifact_command": "downloaded file failed post-process checks",
     "invalid_recovered_postprocess_command": "recovered download has a bad post-process command",
     "invalid_postprocess_command": "post-process command is invalid",

@@ -149,6 +149,17 @@ def monitor(tmp_path, monkeypatch):
     db.shutdown_engine()
 
 
+def test_a_collection_can_be_first_in_the_queue(monitor, monkeypatch):
+    from comicarr.app.downloads import collections
+
+    seen = []
+    monkeypatch.setattr(collections, "monitor", lambda item: seen.append(item["hash"]))
+    monitor.queue.put({"hash": _hash(2), "collection_fingerprint": "verified"})
+    monitor.add_torrents(1)
+    assert monitor.run(1) == [1]
+    assert seen == [_hash(2)]
+
+
 def test_a_finished_torrent_is_not_behind_200_unfinished_ones(monitor):
     monitor.add_torrents(200)
     monitor.after_probe(3, lambda: monitor.finish(150))

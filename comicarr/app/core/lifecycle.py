@@ -534,6 +534,18 @@ def replay_acquisition_obligations(ctx=None):
     return {"search": search_count, "refresh": refresh_count, "library_import": import_count}
 
 
+def _torrent_monitor_enabled(config):
+    from comicarr.app.downloads import collections
+    from comicarr.app.downloads.torrent import monitor
+
+    return collections.enabled(config) or (
+        bool(getattr(config, "ENABLE_TORRENTS", False))
+        and (bool(getattr(config, "AUTO_SNATCH", False)) or bool(getattr(config, "LOCAL_TORRENT_PP", False)))
+        and runtime.current().os_detect != "Windows"
+        and monitor.is_monitorable_downloader(getattr(config, "TORRENT_DOWNLOADER", None))
+    )
+
+
 def resume_acquisition_runtime(config=None):
     """Replay and restart acquisition-only work after an explicit gate release.
 
@@ -546,7 +558,6 @@ def resume_acquisition_runtime(config=None):
 
     from comicarr.app.acquisition.maintenance import refresh_runtime_state
     from comicarr.app.core.runtime import get_runtime_if_initialized, set_runtime_acquisition_status
-    from comicarr.app.downloads.torrent import monitor as torrent_monitor
 
     ctx = get_runtime_if_initialized()
     config = config or (ctx.config if ctx is not None else runtime.current().config)
@@ -573,18 +584,7 @@ def resume_acquisition_runtime(config=None):
 
         queues_started = ["search_queue"]
         schedule("search_queue")
-        if all(
-            [
-                bool(getattr(config, "ENABLE_TORRENTS", False)),
-                any(
-                    [
-                        bool(getattr(config, "AUTO_SNATCH", False)),
-                        bool(getattr(config, "LOCAL_TORRENT_PP", False)),
-                    ]
-                ),
-                runtime.current().os_detect != "Windows",
-            ]
-        ) and torrent_monitor.is_monitorable_downloader(getattr(config, "TORRENT_DOWNLOADER", None)):
+        if _torrent_monitor_enabled(config):
             schedule("snatched_queue")
             queues_started.append("snatched_queue")
         if bool(getattr(config, "POST_PROCESSING", False)) and (
@@ -650,7 +650,6 @@ def start(ctx):
     worker from starting against a copied queue/lock/scheduler view.
     """
     from comicarr.app.core.runtime import RuntimeNotInitializedError, set_runtime_acquisition_status, set_runtime_field
-    from comicarr.app.downloads.torrent import monitor as torrent_monitor
 
     if ctx is None or ctx.disposed:
         raise RuntimeNotInitializedError("Workers cannot start before an active runtime context exists")
@@ -893,13 +892,7 @@ def start(ctx):
 
             queue_schedule("search_queue", "start", ctx=ctx)
 
-            if all(
-                [
-                    runtime.current().config.ENABLE_TORRENTS,
-                    any([runtime.current().config.AUTO_SNATCH, runtime.current().config.LOCAL_TORRENT_PP]),
-                    runtime.current().os_detect != "Windows",
-                ]
-            ) and torrent_monitor.is_monitorable_downloader(runtime.current().config.TORRENT_DOWNLOADER):
+            if _torrent_monitor_enabled(runtime.current().config):
                 queue_schedule("snatched_queue", "start", ctx=ctx)
 
             if runtime.current().config.POST_PROCESSING is True and (
@@ -1061,7 +1054,6 @@ def start(ctx):
 def queue_schedule(queuetype, mode, ctx=None):
     """Start/stop legacy workers while preserving canonical pool identity."""
     from comicarr.app.core.runtime import get_runtime_if_initialized
-    from comicarr.app.downloads.torrent import monitor as torrent_monitor
 
     ctx = ctx or get_runtime_if_initialized()
     queues = ctx if ctx is not None else runtime.current()
@@ -1197,19 +1189,7 @@ def queue_schedule(queuetype, mode, ctx=None):
             shutdown(get_pool("nzb_pool"), queues.nzb_queue, "NZB auto-complete queue")
 
         if (queuetype == "snatched_queue") or mode == "shutdown":
-            if all(
-                [
-                    mode != "shutdown",
-                    runtime.current().config.ENABLE_TORRENTS is True,
-                    any(
-                        [
-                            runtime.current().config.AUTO_SNATCH is True,
-                            runtime.current().config.LOCAL_TORRENT_PP is True,
-                        ]
-                    ),
-                    runtime.current().os_detect != "Windows",
-                ]
-            ) and torrent_monitor.is_monitorable_downloader(runtime.current().config.TORRENT_DOWNLOADER):
+            if mode != "shutdown" and _torrent_monitor_enabled(runtime.current().config):
                 return
             shutdown(get_pool("sn_pool"), queues.snatched_queue, "auto-snatch")
 

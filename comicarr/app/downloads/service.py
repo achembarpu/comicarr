@@ -1793,8 +1793,14 @@ def worker_main(queue):
                 entity_id=item.get("journal_release_key") or item.get("hash"),
             ) as lease:
                 controller.assert_lease_current(lease)
-                snstat = torrentinfo(torrent_hash=item["hash"], download=True, waiting=_waiting_torrents(queue))
-                delay = _handle_torrent_monitor_result(item, snstat)
+                if item.get("collection_fingerprint"):
+                    from comicarr.app.downloads import collections
+
+                    snstat = {}
+                    delay = collections.monitor(item)
+                else:
+                    snstat = torrentinfo(torrent_hash=item["hash"], download=True, waiting=_waiting_torrents(queue))
+                    delay = _handle_torrent_monitor_result(item, snstat)
                 item.pop("_maintenance_retry_attempt", None)
         except MaintenanceBlocked:
             queue.put(item)

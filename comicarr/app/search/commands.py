@@ -28,7 +28,9 @@ class SearchCommandError(ValueError):
     """Raised when queued search work cannot be identified safely."""
 
 
-def evaluate_search_candidate(candidate, *, release_date, digital_date, issue_date, allow_undated_request=False):
+def evaluate_search_candidate(
+    candidate, *, release_date, digital_date, issue_date, allow_undated_request=False, allow_undated_collection=False
+):
     """Apply the shared U8 eligibility policy to a database candidate."""
     values = {str(key).lower(): value for key, value in candidate.items()}
     projection = project_legacy_state(values.get("acquisitionintent"), values.get("legacystatus"))
@@ -58,15 +60,23 @@ def evaluate_search_candidate(candidate, *, release_date, digital_date, issue_da
             issue_date=issue_date,
         )
     )
-    if allow_undated_request and decision.reason == "missing_date" and projection.intent is AcquisitionIntent.WANTED:
+    if (
+        (allow_undated_request or allow_undated_collection)
+        and decision.reason == "missing_date"
+        and projection.intent is AcquisitionIntent.WANTED
+    ):
         from comicarr.app.common.series_kind import is_manga, openlibrary_comic_id
 
-        if openlibrary_comic_id(values.get("seriescomicid")) or is_manga(
-            {
-                "ComicID": values.get("seriescomicid"),
-                "ContentType": values.get("seriescontenttype"),
-                "ContentKindSetBy": values.get("seriescontentkindsetby"),
-            }
+        if (
+            allow_undated_collection
+            or openlibrary_comic_id(values.get("seriescomicid"))
+            or is_manga(
+                {
+                    "ComicID": values.get("seriescomicid"),
+                    "ContentType": values.get("seriescontenttype"),
+                    "ContentKindSetBy": values.get("seriescontentkindsetby"),
+                }
+            )
         ):
             return {"status": True, "reason": None}
     return {"status": decision.eligible, "reason": None if decision.eligible else decision.reason}

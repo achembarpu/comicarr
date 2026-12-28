@@ -199,6 +199,17 @@ def parse_series_pack_title(title):
     }
 
 
+def pack_search_enabled(value):
+    """Use the default for unset series settings and preserve explicit overrides."""
+    return value in (None, "", 1, "1")
+
+
+def collection_short_title(title):
+    """One bounded alternate for a common series title prefix."""
+    short = re.sub(r"^(?:the\s+)?adventures\s+of\s+", "", title, flags=re.IGNORECASE).strip()
+    return short if short and short != title else None
+
+
 def collection_series_name(title):
     """Report a collection label without treating it as proof of issue coverage."""
     plain = re.sub(r"\s+", " ", _PARENTHESIZED.sub(" ", title)).strip()
@@ -209,7 +220,57 @@ def collection_series_name(title):
         plain,
         flags=re.IGNORECASE,
     )
-    return name if name and name != plain else None
+    if name == plain:
+        name = re.sub(r"\s*[-–—:]?\s+complete\s+(?:series|set)(?:\s+(?:en|eng|english))?$", "", plain, flags=re.I)
+    return name.rstrip(" -–—:") if name and name != plain else None
+
+
+def complete_series_label(title, publisher=None):
+    """Match a bare Complete marker with an optional corroborated publisher."""
+    if not title:
+        return None
+    plain = re.sub(r"[\[(]\s*complete\s*[\])]", " complete ", title, flags=re.I)
+    plain = re.sub(r"\s+", " ", _PARENTHESIZED.sub(" ", plain)).strip()
+    match = re.fullmatch(r"(.+?)\s+complete(?:\s+(.+))?", plain, flags=re.I)
+    if not match:
+        return None
+    suffix = match[2]
+    if suffix and not (
+        publisher and any(series_titles_match(suffix, name) for name in (publisher, f"{publisher} Comics"))
+    ):
+        return None
+    return match[1].rstrip(" -–—:")
+
+
+def credited_collection_title(label):
+    """Strip a possessive personal byline from a claim that still needs file verification."""
+    match = re.fullmatch(r"[^\W\d_]+(?: [^\W\d_]+){1,2}['’]s (.+)", label, flags=re.I)
+    return match[1] if match else None
+
+
+_BRACKETED_ISSUE_RANGE = re.compile(
+    r"(?P<open>[\[(])\s*#?0*(?P<first>[1-9][0-9]{0,2})\s*[-–]\s*#?0*(?P<last>[1-9][0-9]{0,2})\s*(?P<close>[\])])"
+)
+
+
+def parse_collection_range(title):
+    """Recognize a claimed number range for verification against downloaded files."""
+    if not title:
+        return None
+    matches = list(_BRACKETED_ISSUE_RANGE.finditer(title))
+    if not matches:
+        return parse_pack_title(title)
+    if len(matches) != 1:
+        return None
+    match = matches[0]
+    if (match["open"], match["close"]) not in {("[", "]"), ("(", ")")}:
+        return None
+    series = _PARENTHESIZED.sub(" ", title[: match.start()]).strip(" ._-–—")
+    trailing = _PARENTHESIZED.sub(" ", title[match.end() :]).strip(" ._-–—")
+    first, last = int(match["first"]), int(match["last"])
+    if not series or trailing or first >= last:
+        return None
+    return {"series": series, "issues": f"{first}-{last}", "kind": "issue"}
 
 
 def pack_shaped(title):

@@ -9,13 +9,26 @@
 
 """Evaluation contracts with the real filename parser and library database."""
 
+import json
+from queue import Queue
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
+from zipfile import ZipFile
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 
+from comicarr.app.acquisition import maintenance
+from comicarr.app.activity import service as activity_service
 from comicarr.app.core import db, runtime
-from comicarr.app.core.tables import issues, metadata
+from comicarr.app.core.context import AppContext
+from comicarr.app.core.tables import comics, issues, metadata
+from comicarr.app.downloads import collections, journal, recovery
+from comicarr.app.downloads import service as download_service
+from comicarr.app.downloads.torrent.clients import qbittorrent
+from comicarr.app.search import engine as search
+from comicarr.app.search import interactive
+from comicarr.app.search import service as search_service
 from comicarr.app.search.evaluation import EvaluationSession
 from comicarr.app.search.evaluation_handoff import handoff_matches
 
@@ -537,3 +550,291 @@ def test_a_collected_edition_v1_is_a_book_number_and_keeps_its_year_free():
 def test_video_releases_are_ignored(title, expected):
     """#1693"""
     assert _reason(title, "X-Men", "35", "2024", "2024", None) == expected
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "full-run",
+        "missing-album",
+        "unsafe-archive",
+        "library-conflict",
+        "short-title",
+        "review",
+        "disabled",
+        "cancelled",
+    ],
+)
+def test_collection_search_grab_and_import(library, tmp_path, monkeypatch, scenario):
+    monkeypatch.setattr(runtime.current(), "acquisition_workers_blocked", False)
+    monkeypatch.setattr(runtime.current(), "acquisition_block_reason", None)
+    monkeypatch.setattr(maintenance, "get_engine", lambda: library)
+    assert maintenance.ensure_acquisition_schema(library).ready
+    series_name = "The Adventures of Example Series" if scenario == "short-title" else "Example Series"
+    mode = "review" if scenario == "review" else "unfiltered"
+    library_root = tmp_path / "comics"
+    series_root = library_root / "Example Series"
+    downloads = tmp_path / "torrents"
+    (downloads / "02 - The Second Journey").mkdir(parents=True)
+    first = downloads / "Example Series 01 - A Beginning.cbz"
+    pages = downloads / "02 - The Second Journey"
+    third = downloads / "03 - The Last Journey.pdf"
+    image = b"\xff\xd8\xff"
+    with ZipFile(first, "w") as archive:
+        archive.writestr("page.jpg", image)
+    (pages / "page10.jpg").write_bytes(image + b"ten")
+    (pages / "page2.jpg").write_bytes(image + b"two")
+    third.write_bytes(b"%PDF-1.6\n" if scenario == "truncated-pdf" else b"%PDF-1.6\n%%EOF\n")
+    files = [first, pages / "page10.jpg", pages / "page2.jpg"]
+    if scenario != "missing-album":
+        files.append(third)
+    if scenario == "unsafe-archive":
+        with ZipFile(first, "a") as archive:
+            archive.writestr("../escaped.jpg", image)
+    conflict_path = series_root / "003 - The Last Journey.pdf"
+    if scenario == "library-conflict":
+        series_root.mkdir(parents=True)
+        conflict_path.write_bytes(b"existing library file")
+    originals = {path: path.read_bytes() for path in files}
+    config = runtime.current().config
+    config.ANNUALS_ON = False
+    config.DESTINATION_DIR = str(library_root)
+    config.ENABLE_TORRENTS = True
+    config.ENABLE_TORRENT_SEARCH = True
+    config.ENABLE_RSS = False
+    config.ENABLE_PROWLARR = True
+    config.PROWLARR_HOST = "http://prowlarr.test:9696"
+    config.PROWLARR_APIKEY = "test-token"
+    config.PROWLARR_CATEGORIES = "7030"
+    config.SEARCH_DELAY = 0
+    config.EXTRA_NEWZNABS = []
+    config.USENET_RETENTION = None
+    config.POST_PROCESSING = True
+    config.TORRENT_DOWNLOADER = 5
+    config.QBITTORRENT_FOLDER = str(downloads)
+    config.QBITTORRENT_HOST = "http://qbittorrent.test"
+    config.QBITTORRENT_USERNAME = "test-user"
+    config.QBITTORRENT_PASSWORD = "test-password"
+    config.SAB_PRIORITY = None
+    config.FAILED_DOWNLOAD_HANDLING = False
+    config.ENABLE_DDL = False
+    config.AUTO_SNATCH = False
+    config.LOCAL_TORRENT_PP = False
+
+    with library.begin() as conn:
+        conn.execute(
+            comics.insert().values(
+                ComicID="series-1",
+                ComicName=series_name,
+                ComicYear="2024",
+                ComicPublisher="Example Press",
+                ComicName_Filesafe=series_name,
+                Type="Print",
+                AllowPacks="0" if scenario == "disabled" else None,
+                Total=3,
+                Have=0,
+                ComicLocation=str(series_root),
+                Status="Active",
+            )
+        )
+        for issue_id, title in zip(("i1", "i2", "i3"), ("A Beginning", "The Second Journey", "The Last Journey")):
+            conn.execute(
+                issues.update()
+                .where(issues.c.IssueID == issue_id)
+                .values(
+                    ComicName=series_name,
+                    IssueName=title,
+                    Status="Wanted",
+                    AcquisitionIntent="wanted",
+                )
+            )
+
+    release_url = "http://prowlarr.test:9696/3/download?apikey=test-token&link=sample"
+    release_title = (
+        "Example Series - Complete Set (Digital)"
+        if scenario == "short-title"
+        else ("Example.Series.[1-3].[.cbz].[X0.]" if scenario == "review" else "Example Series HD Collection (Digital)")
+    )
+    releases = [
+        {
+            "title": release_title,
+            "protocol": "torrent",
+            "downloadUrl": release_url,
+            "guid": "https://tracker.test/release/example",
+            "publishDate": "2024-01-10T12:00:00Z",
+            "size": 104857600,
+            "indexer": "Example Indexer",
+        }
+    ]
+    searches = []
+    submissions = []
+
+    def provider_search(url, **_kwargs):
+        parsed = urlsplit(url)
+        assert parsed.path == "/api/v1/search"
+        [query] = parse_qs(parsed.query)["query"]
+        searches.append(query.strip())
+        results = [] if scenario == "short-title" and query != "example series" else releases
+        return SimpleNamespace(status_code=200, content=json.dumps(results).encode(), raise_for_status=lambda: None)
+
+    def downloader_submit(_series, _number, _year, link, *_args, **_kwargs):
+        submissions.append(link)
+        return {"hash": "a" * 40, "name": release_title}
+
+    monkeypatch.setattr(search, "get_http_session", lambda **_kwargs: SimpleNamespace(get=provider_search))
+
+    def fail_on_search_exception(details):
+        pytest.fail(details["traceback"])
+
+    monkeypatch.setattr(search.configured, "log_that_exception", fail_on_search_exception)
+    monkeypatch.setattr(search, "last_run_check", lambda **_kwargs: {})
+    monkeypatch.setattr(search, "_indexer_cooldowns", {})
+    monkeypatch.setattr(search_service, "block_provider_check", lambda *_args, **_kwargs: False)
+    monkeypatch.setattr(search.rsscheck, "torsend2client", downloader_submit)
+    monkeypatch.setattr(search, "notify_snatch", lambda *_args: None)
+    monkeypatch.setattr(runtime.current(), "snatched_queue", Queue())
+    monkeypatch.setattr(runtime.current(), "use_qbittorrent", True)
+    monkeypatch.setattr(interactive, "start_background_thread", lambda target, *, kwargs, **_other: target(**kwargs))
+    monkeypatch.setattr(interactive.search_routes, "route_health", lambda _ctx: {"success": True})
+
+    def torrent_listing(digest):
+        assert digest == "a" * 40
+        return [{"hash": digest, "progress": 1, "save_path": str(downloads)}]
+
+    monkeypatch.setattr(
+        qbittorrent,
+        "TorrentClient",
+        lambda: SimpleNamespace(
+            connect=lambda *_args: {"status": True},
+            list_torrents=torrent_listing,
+            torrent_files=lambda _digest: [
+                {
+                    "name": str(path.relative_to(downloads)),
+                    "priority": 1 if path in files else 0,
+                    "progress": 1 if path in files else 0,
+                }
+                for path in [first, pages / "page10.jpg", pages / "page2.jpg", third]
+            ],
+        ),
+    )
+
+    ctx = AppContext(config=config)
+    actor = {"actor": "reader", "browser_session": "test-client"}
+    started = interactive.start_search(ctx, entity_type="series", entity_id="series-1", mode=mode, **actor)
+    if scenario == "disabled":
+        assert started["status_code"] == 409
+        assert not searches
+        return
+    assert started["success"], started
+    session_id = started["session_id"]
+    session = interactive.read_session(library, session_id=session_id, **actor)
+    assert session["candidates"], repr(session)
+    [result] = session["candidates"]
+    assert result["verdict"]["reason_code"] == "accepted.collection", result
+    assert result["candidate"]["indexer"] == "Example Indexer"
+    grab = interactive.grab_candidate(ctx, session_id=session_id, candidate_id=result["candidate_id"], **actor)
+    assert grab["success"], grab
+    assert submissions == [release_url]
+    if scenario == "short-title":
+        assert searches == ["adventures of example series", "example series"] * 2
+    elif scenario == "full-run":
+        assert searches == ["example series", "example series"]
+    assert interactive.grab_candidate(ctx, session_id=session_id, candidate_id=result["candidate_id"], **actor)[
+        "idempotent"
+    ]
+    assert submissions == [release_url]
+    release_key = collections.release_key("series-1")
+    row = journal.read_one(release_key)
+    assert row["stage"] == journal.SNATCHED
+    assert sorted(series_root.glob("*")) == ([conflict_path] if scenario == "library-conflict" else [])
+
+    duplicate = interactive.start_search(ctx, entity_type="series", entity_id="series-1", mode=mode, **actor)
+    duplicate_session = interactive.read_session(library, session_id=duplicate["session_id"], **actor)
+    assert duplicate_session["candidates"][0]["verdict"]["reason_code"] == "blocked.collection_in_progress"
+
+    if scenario == "cancelled":
+        stale = runtime.current().snatched_queue.get_nowait()
+        assert activity_service.cancel_in_flight("journal", release_key=release_key)["state"] == journal.CANCELLED
+        releases.append(
+            {
+                **releases[0],
+                "title": "Example Series Complete (2024) Example Press Comics",
+                "downloadUrl": release_url.replace("/3/download", "/8/download"),
+                "guid": "https://second-tracker.test/release/example",
+            }
+        )
+        retry = interactive.start_search(ctx, entity_type="series", entity_id="series-1", mode=mode, **actor)
+        alternatives = interactive.read_session(library, session_id=retry["session_id"], **actor)["candidates"]
+        assert any(item["verdict"]["reason_code"] == "blocked.collection_cancelled" for item in alternatives)
+        match = next(item for item in alternatives if item["verdict"]["reason_code"] == "accepted.collection")
+        assert "Example Press Comics" in match["candidate"]["title"]
+        releases[1]["title"] = "Example Author’s Example Series (complete)"
+        retry = interactive.start_search(ctx, entity_type="series", entity_id="series-1", mode=mode, **actor)
+        alternatives = interactive.read_session(library, session_id=retry["session_id"], **actor)["candidates"]
+        match = next(item for item in alternatives if item["verdict"]["reason_code"] == "accepted.collection")
+        assert "Example Author" in match["candidate"]["title"]
+        grab = interactive.grab_candidate(
+            ctx, session_id=retry["session_id"], candidate_id=match["candidate_id"], **actor
+        )
+        assert grab["success"], grab
+        assert journal.read_one(release_key)["stage"] == journal.SNATCHED
+        assert collections.monitor(dict(stale, hash="b" * 40)) is None
+        assert not series_root.exists()
+        runtime.current().snatched_queue.put("exit")
+        download_service.worker_main(runtime.current().snatched_queue)
+        assert journal.read_one(release_key)["stage"] == journal.POST_PROCESSED
+        return
+
+    # Simulate losing the in-memory work item when Comicarr restarts.
+    runtime.current().snatched_queue.get_nowait()
+    assert recovery._resolve_row(row) == "collection-monitor-enqueued"
+    runtime.current().snatched_queue.put("exit")
+    download_service.worker_main(runtime.current().snatched_queue)
+    row = journal.read_one(release_key)
+    holdings = db.select_all(select(issues).order_by(issues.c.Int_IssueNumber))
+    assert {path: path.read_bytes() for path in files} == originals
+    if scenario in {"full-run", "short-title", "review"}:
+        assert row["stage"] == journal.POST_PROCESSED, journal.load_payload(row["payload_json"]).get("fail_detail")
+        assert [album["Status"] for album in holdings] == ["Downloaded"] * 3
+        assert (series_root / holdings[0]["Location"]).read_bytes() == originals[first]
+        with ZipFile(series_root / holdings[1]["Location"]) as archive:
+            assert [archive.read(page) for page in archive.namelist()] == [image + b"two", image + b"ten"]
+        assert (series_root / holdings[2]["Location"]).read_bytes() == originals[third]
+    else:
+        assert row["stage"] == journal.FAILED
+        assert row["fail_reason"] == "collection_coverage_failed"
+        detail = journal.load_payload(row["payload_json"])["fail_detail"]
+        assert {
+            "missing-album": "missing albums 3",
+            "unsafe-archive": "unsafe member",
+            "truncated-pdf": "PDF album is incomplete",
+            "library-conflict": "conflicts with an existing library file",
+        }[scenario] in detail
+        assert [album["Status"] for album in holdings] == ["Wanted"] * 3
+        assert sorted(series_root.glob("*")) == ([conflict_path] if scenario == "library-conflict" else [])
+        retry = interactive.start_search(ctx, entity_type="series", entity_id="series-1", mode=mode, **actor)
+        session = interactive.read_session(library, session_id=retry["session_id"], **actor)
+        assert session["candidates"][0]["verdict"]["reason_code"] == "blocked.collection_failed"
+
+        if scenario == "missing-album":
+            files.append(third)
+            alternate_url = release_url.replace("/3/download", "/8/download")
+            releases.append(
+                {
+                    **releases[0],
+                    "title": "Example Series #001-003",
+                    "downloadUrl": alternate_url,
+                    "guid": "https://second-tracker.test/release/example",
+                }
+            )
+            retry = interactive.start_search(ctx, entity_type="series", entity_id="series-1", mode=mode, **actor)
+            session = interactive.read_session(library, session_id=retry["session_id"], **actor)
+            alternate = next(item for item in session["candidates"] if item["verdict"]["accepted"])
+            grab = interactive.grab_candidate(
+                ctx, session_id=retry["session_id"], candidate_id=alternate["candidate_id"], **actor
+            )
+            assert grab["success"], grab
+            assert submissions == [release_url, alternate_url]
+            runtime.current().snatched_queue.put("exit")
+            download_service.worker_main(runtime.current().snatched_queue)
+            assert journal.read_one(release_key)["stage"] == journal.POST_PROCESSED
