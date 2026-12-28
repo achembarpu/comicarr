@@ -37,7 +37,16 @@ from sqlalchemy import and_, or_, select
 
 from comicarr.app.attention import ManualReview, record
 from comicarr.app.core import db, logger, runtime
-from comicarr.app.core.tables import ddl_info, nzblog, pipeline_journal, snatched, storyarcs
+from comicarr.app.core.tables import (
+    comics,
+    ddl_info,
+    issues,
+    manga_volumes,
+    nzblog,
+    pipeline_journal,
+    snatched,
+    storyarcs,
+)
 from comicarr.app.downloads import journal, postprocessing, recovery_classify
 from comicarr.app.downloads.ddl_commands import DDLCommand, DDLCommandError
 from comicarr.app.downloads.pp_commands import PostProcessCommandError, configured_roots, validate_postprocess_item
@@ -640,6 +649,72 @@ def _anchor_shared_with_open_row(conn, rkey, row):
     return False
 
 
+def _verified_volume_chapter(conn, row, payload):
+    """Prove a stranded chapter belongs to a placed volume, never from an estimate alone."""
+    from comicarr.app.acquisition.evidence import has_verified_library_file
+    from comicarr.app.common.series_kind import manga_sql_clause
+    from comicarr.app.manga.coverage import volume_ranges
+    from comicarr.app.manga.ledger import volume_numbers_match
+    from comicarr.app.series.queries import normalize_obligation_entity_type
+
+    issue_id = row.get("issueid")
+    if (
+        not issue_id
+        or not isinstance(payload, dict)
+        or normalize_obligation_entity_type(payload.get("mode")) in {"annual", "story_arc"}
+        or payload.get("issueid") not in (None, issue_id)
+    ):
+        return None
+
+    active = select(pipeline_journal.c.release_key).where(
+        pipeline_journal.c.issueid == issue_id, pipeline_journal.c.stage.in_(journal.OPEN_STAGES)
+    )
+    chapter = (
+        conn.execute(
+            select(issues.c.ComicID, issues.c.VolumeNumber, issues.c.AcquisitionIntent, comics.c.ComicLocation)
+            .join(comics, issues.c.ComicID == comics.c.ComicID)
+            .where(
+                issues.c.IssueID == issue_id,
+                issues.c.Status == "Snatched",
+                issues.c.VolumeNumber.is_not(None),
+                or_(issues.c.Location.is_(None), issues.c.Location == ""),
+                manga_sql_clause(comics.c.ComicID, comics.c.ContentType, comics.c.ContentKindSetBy),
+                ~active.exists(),
+            )
+        )
+        .mappings()
+        .first()
+    )
+    if not chapter or payload.get("comicid") not in (None, chapter["ComicID"]):
+        return None
+    # Older grabs can carry the issue id only in their payload.
+    unkeyed = select(pipeline_journal.c.payload_json).where(
+        pipeline_journal.c.issueid.is_(None), pipeline_journal.c.stage.in_(journal.OPEN_STAGES)
+    )
+    if any((journal.load_payload(raw) or {}).get("issueid") == issue_id for raw in conn.scalars(unkeyed)):
+        return None
+    comic_id = chapter["ComicID"]
+    volumes = conn.execute(select(manga_volumes).where(manga_volumes.c.ComicID == comic_id)).mappings().all()
+    volume = next((v for v in volumes if volume_numbers_match(v["VolumeNumber"], chapter["VolumeNumber"])), None)
+    if (
+        not volume
+        or volume["Status"] != "Downloaded"
+        or not has_verified_library_file(chapter["ComicLocation"], volume["Location"])
+    ):
+        return None
+    # Require the series page's range too. In particular, an operator's end
+    # chapter can overrule a provider's incorrect volume assignment.
+    roster = (
+        conn.execute(
+            select(issues.c.IssueID, issues.c.ChapterNumber, issues.c.VolumeNumber).where(issues.c.ComicID == comic_id)
+        )
+        .mappings()
+        .all()
+    )
+    entry = volume_ranges(roster, volumes).get(volume["VolumeNumber"])
+    return chapter if entry and issue_id in entry["chapters"] else None
+
+
 def close_fulfilled_band_row(row, payload=None):
     """Close a band row parked for an operator whose work is provably DONE.
 
@@ -654,6 +729,10 @@ def close_fulfilled_band_row(row, payload=None):
     gone, row stamped `imported`) WITHOUT re-running the import: the file is
     already placed, and re-driving post-processing against a source folder that
     is legitimately gone is what parked several of these rows to begin with.
+
+    A stalled manga chapter import can also be fulfilled by its explicitly
+    listed volume. Verify that file and the series coverage before releasing
+    the stale Snatched status in the same transaction as the resolution.
 
     Deliberately stamps the R9 resolution rather than advancing the stage. The
     lattice is forward-only and `manual_review` (rank 55) sits ABOVE
@@ -672,7 +751,11 @@ def close_fulfilled_band_row(row, payload=None):
     """
     from comicarr.app.downloads._postprocess_completion import delete_anchor, obligation_already_fulfilled
 
-    if not obligation_already_fulfilled(row):
+    placed_issue = obligation_already_fulfilled(row)
+    if not placed_issue and (
+        row.get("stage") != journal.MANUAL_REVIEW
+        or row.get("fail_reason") != "recovery_attempts_exhausted:post_processing"
+    ):
         return False
     rkey = row.get("release_key")
     if not rkey:
@@ -680,8 +763,27 @@ def close_fulfilled_band_row(row, payload=None):
     if payload is None:
         payload = journal.load_payload(row.get("payload_json"))
     with db.get_engine().begin() as conn:
+        chapter = None if placed_issue else _verified_volume_chapter(conn, row, payload)
+        if not placed_issue and not chapter:
+            return False
         if not journal.stamp_resolution(rkey, journal.STATUS_IMPORTED, conn=conn):
             return False
+        if chapter:
+            # As on manga rescan, preserve explicit intent and let the volume
+            # supply coverage. There is no separate chapter file to own.
+            status = "Wanted" if chapter["AcquisitionIntent"] == "wanted" else "Skipped"
+            changed = conn.execute(
+                issues.update()
+                .where(
+                    issues.c.IssueID == row["issueid"],
+                    issues.c.ComicID == chapter["ComicID"],
+                    issues.c.VolumeNumber == chapter["VolumeNumber"],
+                    issues.c.Status == "Snatched",
+                )
+                .values(Status=status)
+            )
+            if not changed.rowcount:
+                raise RuntimeError("The covered chapter changed during recovery")
         if not _anchor_shared_with_open_row(conn, rkey, row):
             delete_anchor(conn, row, payload)
         return True
