@@ -490,6 +490,11 @@ def refresh_series_list(ComicIDList=None, calledfrom=None, sched=False):
     for comic in sorted(
         comiclist, key=lambda x: x if isinstance(operator.itemgetter("LastUpdated"), str) else "", reverse=True
     ):
+        # The public GCD catalog has a small anonymous quota. Series detail
+        # refresh owns this provider and bypasses the legacy ComicVine updater.
+        if series_kind.gcd_series_id(comic["ComicID"]):
+            cnt += 1
+            continue
         dspyear = comic["ComicYear"]
         csyear = None
         fixed_type = None

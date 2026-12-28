@@ -19,10 +19,11 @@
           "type": "string"
         },
         "provider": {
-          "description": "comicvine or metron for comics; mangadex or myanimelist for manga.",
+          "description": "comicvine, metron, or gcd for comics; mangadex or myanimelist for manga.",
           "enum": [
             "comicvine",
             "metron",
+            "gcd",
             "mangadex",
             "myanimelist"
           ],
@@ -265,6 +266,7 @@
               "enum": [
                 "comicvine",
                 "metron",
+                "gcd",
                 "mangadex",
                 "myanimelist"
               ],

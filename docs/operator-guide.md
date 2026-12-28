@@ -33,6 +33,21 @@ Comicarr never lets this workflow bypass an expired session, missing provider
 result, duplicate or in-flight acquisition, unavailable download route, or
 ownership check.
 
+## Comic metadata without a provider account
+
+Search Comics for a title or paste its Grand Comics Database series URL. For
+example, paste `https://www.comics.org/series/3172/` and add **Watchmen (1986)**.
+Comicarr adds the original issues and skips separately cataloged printings of
+the same issue. Use the series' **Refresh** action when you need newer metadata.
+
+Comicarr tries [Grand Comics Database](https://www.comics.org/) for multi-issue
+series when ComicVine and Metron return no records. Open Library remains the
+fallback for individual albums and collected editions. The GCD catalog can be
+read without an account and has an anonymous request limit. Comicarr caches
+lookups and waits when the API rate-limits it. Catalog metadata is from the
+[Grand Comics Database](https://www.comics.org/), licensed under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
 ## Pack releases
 
 Turn on **Allow packs** under a series' search options and Comicarr will match

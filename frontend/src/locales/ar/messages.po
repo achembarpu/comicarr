@@ -2696,10 +2696,6 @@ msgstr "فشل فحص مكتبة القصص المصورة."
 msgid "Comic library scan started."
 msgstr "بدأ فحص مكتبة القصص المصورة."
 
-#: src/pages/SearchPage.tsx
-msgid "Comic search needs a Comic Vine API key. <0>Add it in Sources and keys</0>"
-msgstr "يحتاج البحث عن القصص المصورة إلى مفتاح API من Comic Vine. <0>أضِفه في المصادر والمفاتيح</0>"
-
 #: src/components/settings/ApiTab.tsx
 msgid "Comic Vine"
 msgstr "Comic Vine"
@@ -8839,8 +8835,16 @@ msgid "Searched for {label}"
 msgstr "تم البحث عن {label}"
 
 #: src/pages/SearchPage.tsx
+msgid "Searched Grand Comics Database"
+msgstr ""
+
+#: src/pages/SearchPage.tsx
 msgid "Searched MangaDex"
 msgstr "تم البحث في MangaDex"
+
+#: src/pages/SearchPage.tsx
+msgid "Searched Open Library"
+msgstr ""
 
 #: src/components/series/SeriesSearchProviders.tsx
 msgid "Searches for this series try providers from the top down. Untick a provider to skip it for this series only."

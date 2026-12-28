@@ -171,7 +171,7 @@ def register(server, get_ctx):
     )
     def add_series(
         provider: Annotated[
-            Provider, Field(description="comicvine or metron for comics; mangadex or myanimelist for manga.")
+            Provider, Field(description="comicvine, metron, or gcd for comics; mangadex or myanimelist for manga.")
         ],
         provider_id: Annotated[str, Field(min_length=1, description="The series id on that provider.")],
         kind: Annotated[Literal["comic", "manga"], Field(description="comic or manga; must match the provider.")],
@@ -195,6 +195,10 @@ def register(server, get_ctx):
         )
         if added.already_in_library:
             return tool_result(added, "Series %s is already in the library; nothing was added." % added.series_id)
+        if provider == "gcd":
+            activity.emit_series_activity("add", "succeeded", added.series_id, actor=ACTOR)
+            tail = " Its issues are marked Wanted." if added.want_queued else ""
+            return tool_result(added, "Added series %s.%s" % (added.series_id, tail))
         activity.emit_series_activity("add", "started", added.series_id, actor=ACTOR)
         tail = " Its issues will be marked Wanted." if added.want_queued else ""
         return tool_result(added, "Adding series %s in the background.%s" % (added.series_id, tail))

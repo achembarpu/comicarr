@@ -2695,10 +2695,6 @@ msgstr "Comic library scan failed."
 msgid "Comic library scan started."
 msgstr "Comic library scan started."
 
-#: src/pages/SearchPage.tsx
-msgid "Comic search needs a Comic Vine API key. <0>Add it in Sources and keys</0>"
-msgstr "Comic search needs a Comic Vine API key. <0>Add it in Sources and keys</0>"
-
 #: src/components/settings/ApiTab.tsx
 msgid "Comic Vine"
 msgstr "Comic Vine"
@@ -8838,8 +8834,16 @@ msgid "Searched for {label}"
 msgstr "Searched for {label}"
 
 #: src/pages/SearchPage.tsx
+msgid "Searched Grand Comics Database"
+msgstr "Searched Grand Comics Database"
+
+#: src/pages/SearchPage.tsx
 msgid "Searched MangaDex"
 msgstr "Searched MangaDex"
+
+#: src/pages/SearchPage.tsx
+msgid "Searched Open Library"
+msgstr "Searched Open Library"
 
 #: src/components/series/SeriesSearchProviders.tsx
 msgid "Searches for this series try providers from the top down. Untick a provider to skip it for this series only."

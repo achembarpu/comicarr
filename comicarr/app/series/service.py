@@ -21,6 +21,7 @@ import shutil
 import threading
 from collections.abc import Mapping
 
+import requests
 import sqlalchemy
 
 import comicarr
@@ -421,6 +422,11 @@ def add_comic(ctx, comic_id, folder=None):
     if comic_id.startswith("4050-"):
         comic_id = re.sub("4050-", "", comic_id).strip()
 
+    if series_kind.gcd_series_id(comic_id):
+        from comicarr.app.search.service import add_gcd_series
+
+        return add_gcd_series(ctx, comic_id, folder)
+
     from comicarr.app.series import add as series_add
 
     try:
@@ -804,6 +810,8 @@ def _refresh_queue_contains(comic_id):
 
 def refresh_comic(ctx, comic_id):
     """Refresh comic metadata in the background."""
+    from comicarr.app.common.series_kind import gcd_series_id, openlibrary_comic_id
+    from comicarr.app.metadata import openlibrary_comics
     from comicarr.app.series import add as series_add
     from comicarr.app.series import add_workers
 
@@ -811,6 +819,8 @@ def refresh_comic(ctx, comic_id):
 
     watch = []
     already_added = []
+    catalog_albums = []
+    gcd_series = []
     notfound = []
 
     for cid in id_list:
@@ -822,6 +832,10 @@ def refresh_comic(ctx, comic_id):
             notfound.append({"comicid": cid})
         elif _refresh_queue_contains(cid) or add_workers.is_being_added(cid):
             already_added.append({"comicid": cid, "comicname": chkdb["ComicName"]})
+        elif openlibrary_comic_id(cid):
+            catalog_albums.append(cid)
+        elif gcd_series_id(cid):
+            gcd_series.append(cid)
         else:
             watch.append(
                 {
@@ -833,6 +847,28 @@ def refresh_comic(ctx, comic_id):
 
     if notfound:
         return {"success": False, "error": "Unable to locate IDs for Refreshing: %s" % notfound}
+
+    if gcd_series:
+        from comicarr.app.imports.metadata import add_series_metadata
+
+        try:
+            for catalog_id in gcd_series:
+                add_series_metadata(catalog_id, refresh=True)
+        except (requests.RequestException, ValueError, TimeoutError):
+            return {"success": False, "error": "Grand Comics Database could not refresh the numbered run."}
+        if not watch and not catalog_albums:
+            return {"success": True, "message": "Grand Comics Database series refreshed"}
+
+    if catalog_albums:
+        try:
+            for catalog_id in catalog_albums:
+                outcome = openlibrary_comics.refresh(catalog_id)
+                if not outcome["success"]:
+                    return outcome
+        except requests.RequestException:
+            return {"success": False, "error": "Open Library comic metadata is temporarily unavailable."}
+        if not watch:
+            return {"success": True, "message": "Open Library comic metadata refreshed"}
 
     if not watch:
         if already_added:

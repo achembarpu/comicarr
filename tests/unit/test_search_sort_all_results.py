@@ -185,11 +185,33 @@ def test_another_sort_does_not_wait_for_the_page_being_read(comicvine):
         assert [answer["sorting"]["read"] for answer in answers] == [20]
 
 
-def test_a_search_with_one_page_is_sorted_at_once(comicvine):
+def test_a_search_with_one_page_is_sorted_at_once(comicvine, monkeypatch):
+    from comicarr.app.metadata import gcd, openlibrary_comics
+
+    for provider in (gcd, openlibrary_comics):
+        monkeypatch.setattr(provider, "search", lambda *_args, **_kwargs: {"pagination": {"total": 0}})
+
     comicvine.total = 20
     assert "sorting" not in ask()
     comicvine.total = 0
     assert ask(name="nothing")["results"] == []
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"error": "Provider did not answer"},
+        {"results": [], "pagination": {"total": 10}},
+        {"results": [], "sorting": {"read": 20, "total": 40}},
+    ],
+)
+def test_empty_page_or_error_does_not_change_catalogs(response, monkeypatch):
+    from comicarr.app.metadata import gcd, openlibrary_comics
+
+    monkeypatch.setattr(mb, "findComic", lambda *_args, **_kwargs: response)
+    for provider in (gcd, openlibrary_comics):
+        monkeypatch.setattr(provider, "search", lambda *_args, **_kwargs: pytest.fail("unexpected catalog fallback"))
+    assert ask() == response
 
 
 def no_answer(comicvine, broken):
