@@ -543,6 +543,29 @@ def test_non_ddl_volume_pack_is_detected_and_accepted(monkeypatch):
     assert calls["kwargs"] == {"kind": "volume", "span_end": None}
 
 
+def test_manga_pack_query_retains_series_identity_and_release_link(monkeypatch):
+    lookup = MagicMock(return_value={"valid": True, "issues": [{"issueid": "issue-1"}]})
+    monkeypatch.setattr(evaluation_module._pack_membership, "issue_find_ids", lookup)
+    info = _info(
+        ComicName="Spy x Family v01",
+        manga_query_name="Spy×Family",
+        nzbprov="torznab",
+        tmpprov="nyaa [api]",
+        booktype="manga",
+        allow_packs=True,
+        RSS="yes",
+        torznab_host=("nyaa", "https://nyaa.test", "0", "key"),
+    )
+    entry = _entry(title="Spy x Family v01-15 + 098.1, 109-125 (2020-2025) (Digital)", site="torznab")
+    result = _evaluate(entry, info)
+
+    assert entry["series"] == "Spy x Family"
+    assert _reason(result) == "accepted.pack"
+    assert _handoff(result)["link"] == entry["link"]
+    assert lookup.call_args.args[2] == "1-15"
+    assert lookup.call_args.kwargs["kind"] == "volume"
+
+
 def test_non_ddl_numberless_series_pack_is_detected_and_accepted(monkeypatch):
     # "Solo Leveling (2021-2026) (Digital)" carries no issue range at all;
     # the complete-series detector claims it when packs are allowed (#744).
@@ -577,12 +600,9 @@ def test_non_ddl_numberless_series_pack_is_detected_and_accepted(monkeypatch):
     assert calls["kwargs"] == {"kind": "series", "span_end": "2026"}
 
 
-def test_numberless_series_pack_without_allow_packs_is_not_detected():
-    entry = _entry(title="Example Series (2021-2026) (Digital)")
-
-    evaluation = _evaluate(entry, _info(booktype="manga"))
-
-    assert _handoff(evaluation)["pack"] is False
+def test_numberless_series_pack_without_allow_packs_is_rejected():
+    evaluation = _evaluate(_entry(title="Example Series (2021-2026) (Digital)"), _info(booktype="manga"))
+    assert _reason(evaluation) == "rejected.unparseable_title"
 
 
 def test_numberless_series_pack_is_not_detected_for_print_series(monkeypatch):
@@ -621,14 +641,16 @@ def test_non_ddl_issue_range_pack_is_accepted_for_print_series(monkeypatch):
     assert _reason(evaluation) == "accepted.pack"
 
 
-def test_pack_title_without_allow_packs_uses_single_issue_path():
-    entry = _entry(title="Example Series v01-14 (2021-2025) (Digital)")
-
-    evaluation = _evaluate(entry, _info(booktype="manga"))
-
-    # the stub parser matches, proving the legacy single-issue path ran
-    assert _reason(evaluation) == "accepted.issue"
-    assert _handoff(evaluation)["pack"] is False
+@pytest.mark.parametrize(
+    "release",
+    [
+        "Example Series v01-14 (2021-2025) (Digital)",
+        "Example Series c1-c2 (2024)",
+    ],
+)
+def test_manga_pack_cannot_be_grabbed_as_a_single_issue(release):
+    evaluation = _evaluate(_entry(title=release), _info(booktype="manga"))
+    assert _reason(evaluation) == "rejected.unparseable_title"
 
 
 def test_volume_pack_is_not_matched_against_issue_tracked_series():
@@ -758,7 +780,7 @@ class TestMangaVolumeAcceptanceArm:
 
     def test_the_wanted_volume_is_accepted(self, monkeypatch):
         evaluation = self._evaluate(monkeypatch, volume="06", wanted="6")
-        assert _reason(evaluation) is None or "rejected" not in str(_reason(evaluation))
+        assert _reason(evaluation) == "accepted.issue"
 
     def test_a_different_volume_is_rejected(self, monkeypatch):
         """The arm must discriminate, not wave every volume through."""
@@ -773,7 +795,7 @@ class TestMangaVolumeAcceptanceArm:
         One Piece v100 labelled 2021 against a 1997 series year was rejected.
         """
         evaluation = self._evaluate(monkeypatch, volume="100", wanted="100")
-        assert _reason(evaluation) is None or "rejected" not in str(_reason(evaluation))
+        assert _reason(evaluation) == "accepted.issue"
 
 
 def _prowlarr_entry(size):
@@ -871,3 +893,95 @@ def test_a_prowlarr_pack_found_again_keeps_its_release_id(monkeypatch):
 
     assert first.startswith("prowlarr-")
     assert again == first
+
+
+def test_undated_manga_accepts_explicit_volume_for_a_linked_chapter(monkeypatch):
+    lookup = MagicMock(return_value={"valid": True, "issues": [{"issueid": "issue-1"}]})
+    monkeypatch.setattr(evaluation_module._pack_membership, "issue_find_ids", lookup)
+    info = _info(
+        ComicName="NOiSE v01",
+        manga_query_name="NOiSE",
+        manga_search=True,
+        manga_chapter_volume_pass=True,
+        booktype="Manga",
+        allow_packs=True,
+        UseFuzzy="0",
+        StoreDate=None,
+        IssueDate=None,
+    )
+    result = _evaluate(_entry(title="NOiSE v01 (2007) (Digital) (1r0n)"), info)
+    assert _reason(result) == "accepted.pack"
+    assert lookup.call_args.args[2] == "1"
+    assert lookup.call_args.kwargs["kind"] == "volume"
+    unrelated = _evaluate(_entry(title="Anonymous Noise v01 (2017) (Digital)"), info)
+    assert _reason(unrelated) == "rejected.series_mismatch"
+
+
+def test_undated_manga_verifies_a_known_creator_byline_without_the_comic_matcher(monkeypatch):
+    legacy = MagicMock(side_effect=AssertionError("manga must not invoke FileChecker"))
+    monkeypatch.setattr(evaluation_module.filechecker, "FileChecker", legacy)
+    lookup = MagicMock(return_value={"valid": True, "issues": [{"issueid": "issue-1"}]})
+    monkeypatch.setattr(evaluation_module._pack_membership, "issue_find_ids", lookup)
+    info = _info(
+        ComicName="Pluto",
+        manga_search=True,
+        manga_creator="Tezuka Osamu",
+        booktype="Manga",
+        allow_packs=True,
+        UseFuzzy="0",
+        StoreDate=None,
+        IssueDate=None,
+    )
+    result = _evaluate(_entry(title="Pluto - Urasawa x Tezuka (2009-2010) (Digital)"), info)
+    assert _reason(result) == "accepted.pack"
+    assert _handoff(result)["entry"]["series"] == "Pluto"
+    legacy.assert_not_called()
+
+
+def test_numberless_release_needs_verified_single_volume_scope(monkeypatch):
+    lookup = MagicMock(return_value={"valid": True, "issues": [{"issueid": "issue-1"}]})
+    monkeypatch.setattr(evaluation_module._pack_membership, "issue_find_ids", lookup)
+    info = _info(
+        ComicName="NOiSE",
+        SeriesYear="2000",
+        manga_search=True,
+        manga_single_volume=True,
+        booktype="Manga",
+        allow_packs=True,
+        UseFuzzy="0",
+        StoreDate=None,
+        IssueDate=None,
+    )
+    title = "NOiSE (2007) (Digital) (danke-Empire)"
+    assert _reason(_evaluate(_entry(title=title), info)) == "accepted.pack"
+    assert lookup.call_args.args[2] == "1"
+    assert _reason(_evaluate(_entry(title=title), dict(info, manga_single_volume=False))) != "accepted.pack"
+    assert _reason(_evaluate(_entry(title="NOiSE (2007) (1080p)"), info)) != "accepted.pack"
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("Example Series chapter 1.1 (Digital)", "accepted.issue"),
+        ("Other Example Series chapter 1.1 (Digital)", "rejected.series_mismatch"),
+        ("Example Series v1.1 (Digital)", "rejected.issue_mismatch"),
+        ("Example Series c1.2 (Digital)", "rejected.issue_mismatch"),
+    ],
+)
+def test_manga_chapter_verifies_exact_title_and_fractional_number(title, expected):
+    info = _info(booktype="Manga", IssueNumber="1.1", findcomiciss="1.1", intIss=1100)
+    assert _reason(_evaluate(_entry(title=title), info)) == expected
+
+
+@pytest.mark.parametrize(
+    ("title", "series"),
+    [
+        ("Adventures of Tintin HD Collection (1929-1986|2048px|MM-SB)", "The Adventures of Tintin"),
+        ("(WebP) Asterix Comics Complete Collection ENG (Doc MaKS)", "Astérix"),
+        ("Calvin and Hobbes Complete Comics Collection English (Doc MaKS)", "Calvin & Hobbes"),
+    ],
+)
+def test_collection_labels_do_not_prove_issue_coverage(title, series):
+    result = _evaluate(_entry(title=title), _info(ComicName=series, allow_packs=True))
+    assert _reason(result) == "rejected.unverified_collection"
+    assert _handoff(result) is None

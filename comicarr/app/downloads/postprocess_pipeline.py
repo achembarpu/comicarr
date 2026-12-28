@@ -2044,7 +2044,7 @@ def process_manga_download(run: PostProcessRun, deps: PostProcessItemDeps):
     skipped = 0
     last_matched_issueid = None
     matched_issueids = []
-    from comicarr.app.manga.parse import parse_in_series_context
+    from comicarr.app.manga.parse import is_numberless_single_volume_file, parse_in_series_context
 
     sibling_names = [os.path.basename(path) for path in manga_files]
     series_issues = db.select_all(select(issues).where(issues.c.ComicID == comic_id))
@@ -2082,6 +2082,8 @@ def process_manga_download(run: PostProcessRun, deps: PostProcessItemDeps):
         obfuscated = parsed is None and len(manga_files) == 1
         if obfuscated:
             volume_number = _grabbed_volume(run, comicnzb, series_issues, filename)
+            if volume_number is None and is_numberless_single_volume_file(filename, run.nzb_name, comicnzb):
+                volume_number = "1"
         if volume_number is not None:
             volume_issue = next(
                 (row for row in series_issues if comicvine_volume_number(comicnzb, row) == volume_number), None

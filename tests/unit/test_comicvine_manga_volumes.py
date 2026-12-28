@@ -1012,12 +1012,13 @@ def test_a_half_volume_is_still_searched_by_issue(indexer, client):
 
 
 def test_a_mangadex_chapter_is_still_searched_as_a_chapter(indexer):
-    _set(comics, ComicID="md-900", Type="Manga")
+    _set(comics, ComicID="md-900", Type="Manga", AllowPacks="1")
     _set(issues, ComicID="md-900", ChapterNumber="5", VolumeNumber="1")
 
     verdicts = _review()
 
-    assert indexer.queries == ["example 005", "example c005", "example chapter 005"]
+    # A linked chapter also searches its volume on the pack pass.
+    assert indexer.queries == ["example 005", "example c005", "example chapter 005", "example v01"]
     assert verdicts[VOLUME_FIVE] == "rejected.before_reference_date"
 
 

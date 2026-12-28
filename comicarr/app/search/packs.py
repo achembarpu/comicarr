@@ -19,6 +19,8 @@ those providers.
 
 import re
 
+from comicarr.app.common.series_names import series_titles_match
+
 _MAX_RANGE_SPAN = 2000
 
 _YEAR_RANGE = re.compile(r"^(?:19|20)\d{2}$")
@@ -27,6 +29,10 @@ _PARENTHESIZED = re.compile(r"\([^)]*\)|\[[^\]]*\]|\{[^}]*\}")
 
 _VOLUME_RANGE = re.compile(
     r"\bv(?:ol(?:ume)?s?)?\.?\s*(?P<start>\d{1,3})\s*[-–]\s*(?:v(?:ol(?:ume)?s?)?\.?\s*)?(?P<end>\d{1,3})(?!\d)",
+    re.IGNORECASE,
+)
+_SINGLE_VOLUME = re.compile(
+    r"\bv(?:ol(?:ume)?)?\.?\s*(?P<number>0*[1-9]\d{0,2})(?=\s|$)",
     re.IGNORECASE,
 )
 _CHAPTER_RANGE = re.compile(
@@ -113,6 +119,39 @@ def parse_pack_title(title):
     return None
 
 
+def parse_single_volume_title(title):
+    """Parse an explicitly numbered archive for a chapter's volume lookup."""
+    if not title or not isinstance(title, str):
+        return None
+    stripped = _PARENTHESIZED.sub(" ", title).strip()
+    match = _SINGLE_VOLUME.search(stripped)
+    if not match or stripped[match.end() :].strip():
+        return None
+    series = _series_before(stripped, match.start())
+    if not series:
+        return None
+    year = _FIRST_YEAR.search(title)
+    return {
+        "series": series,
+        "issues": str(int(match.group("number"))),
+        "kind": "volume",
+        "year": year.group(1) if year else None,
+        "booktype": "TPB",
+    }
+
+
+def parse_numberless_single_volume_title(title, series_name, series_year):
+    """Match a dated book edition when catalog metadata confirms exactly one volume."""
+    year = _FIRST_YEAR.search(title)
+    if not year or not re.search(r"\((?:digital|scan)\)", title, re.IGNORECASE):
+        return None
+    if str(series_year).isdigit() and int(year.group(1)) < int(series_year):
+        return None
+    if not series_titles_match(re.sub(r"\s+", " ", _PARENTHESIZED.sub(" ", title)).strip(), series_name):
+        return None
+    return {"series": series_name, "issues": "1", "kind": "volume", "year": year.group(1), "booktype": "TPB"}
+
+
 def parse_series_pack_title(title):
     """Return complete-series pack info parsed from a numberless title, or None.
 
@@ -158,6 +197,19 @@ def parse_series_pack_title(title):
         "year_end": str(year_end),
         "booktype": "issue",
     }
+
+
+def collection_series_name(title):
+    """Report a collection label without treating it as proof of issue coverage."""
+    plain = re.sub(r"\s+", " ", _PARENTHESIZED.sub(" ", title)).strip()
+    plain = re.sub(r"^(?:the\s+)?complete\s+", "", plain, flags=re.IGNORECASE)
+    name = re.sub(
+        r"\s+(?:(?:hd|comics|comic book|complete)\s+)*collection(?:\s+(?:en|eng|english))?$",
+        "",
+        plain,
+        flags=re.IGNORECASE,
+    )
+    return name if name and name != plain else None
 
 
 def pack_shaped(title):

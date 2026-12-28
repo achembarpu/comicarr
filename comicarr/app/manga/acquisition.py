@@ -19,6 +19,11 @@ MONITOR_MODES = frozenset({"blended", "volumes", "chapters"})
 DEFAULT_MONITOR_MODE = "blended"
 
 
+def normalize_manga_search_name(name):
+    """Use the same word separator for stylized titles and indexer text."""
+    return re.sub(r"\s*×\s*", " x ", name).strip()
+
+
 def normalize_monitor_mode(value):
     if value is None:
         return DEFAULT_MONITOR_MODE
