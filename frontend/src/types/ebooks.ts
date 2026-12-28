@@ -30,6 +30,7 @@ export interface Work {
 }
 
 export interface Book extends EditableEbook {
+  imported_at?: string | null;
   monitored: boolean;
   wanted: boolean;
   message: string | null;

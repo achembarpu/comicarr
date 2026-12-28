@@ -1,3 +1,4 @@
+import type { SearchResponse } from "./useSearch";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/api";
 import type { Work, Book } from "@/types/ebooks";
@@ -47,7 +48,7 @@ export function useEbookSearch(
         undefined,
         signal,
       ),
-    select: (works) => {
+    select: (works): SearchResponse => {
       // Open Library returns one bounded set. Sort before slicing to keep pages stable.
       const ordered = [...works];
       const direction = sort.endsWith("_desc") ? -1 : 1;

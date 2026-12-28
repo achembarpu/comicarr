@@ -1,7 +1,7 @@
 # EPUB library
 
-Open **Library → Ebooks → Add ebook** or select **Ebooks** in the main
-search results. Enter a title, author or ISBN. The book button in the sidebar
+Open **Library → Ebooks → Add ebook** or select **Ebooks** on the shared
+**Add to library** page. Enter a title, author or ISBN. The book button in the sidebar
 search goes straight to ebook results. Use **⌘K** or **Ctrl+K** to find a
 book in your library or start an Open Library search.
 
@@ -25,9 +25,7 @@ setting is enabled. Changing either flag leaves an existing download tracked.
    the library and read access to completed downloads. Keep both directories
    separate from one another and from existing comic and manga roots. Comicarr
    publishes within the library using a hard link or the filesystem's atomic
-   no-replace rename. An isolated ARM64 container on the Mac mini's exFAT
-   mount returned `ENOTSUP` for hard links and supported exclusive rename for
-   both vacant and occupied destinations.
+   no-replace rename.
 2. Save the existing Prowlarr URL and API key in Comicarr and enable Prowlarr.
    Enable book indexers in Prowlarr. The ebook search uses the aggregate
    Newznab/Torznab-backed Prowlarr API and its own categories, defaulting to
@@ -100,14 +98,6 @@ at `/opds/ebooks`. Imported books have same-origin EPUB links ending in
 The catalog and book downloads use the same credentials. The EPUB endpoint
 supports HEAD and byte ranges.
 
-To qualify a Picco installation, use a test book and a reader-reachable HTTPS
-endpoint. Open the catalog, select **Ebooks**, download the test book and open
-its first chapter on the device. Source-level verification used the
-`dev/picco` OPDS client and Free-Ink SDK from XPoint commit `813694f6`. The
-host client consumed Comicarr's Atom responses, selected the EPUB link and
-carried Basic credentials to the same-origin download. The physical reader
-and deployment remain separate verification steps.
-
 ## Run the local checks
 
 From the checkout, run `uv sync --extra dev` and install the locked npm
@@ -151,7 +141,7 @@ before retiring that library.
 
 Use **Add ebook → Create a local request** when a title is missing from Open
 Library. A title, author and optional ISBN are enough to track it. Use
-**Edit metadata** to correct its catalogue title, authors, language,
+**Settings → Edit metadata** on the book page to correct its catalogue title, authors, language,
 description or edition. These edits preserve the original EPUB bytes.
 
 Comicarr takes its cover from the EPUB when one is present. Use

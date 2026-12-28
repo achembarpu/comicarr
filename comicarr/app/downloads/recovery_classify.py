@@ -579,6 +579,7 @@ def _probe_ddl(row, payload=None):
 
     * status == 'Completed'              ⇒ complete
     * status == 'Failed'                 ⇒ absent (no done-signal ⇒ GONE)
+    * status == 'Queued'                 ⇒ still (the queue survives a restart)
     * status == 'Downloading' + link OK  ⇒ still
     * status == 'Downloading' + dead link ⇒ absent (⇒ GONE)
     * ddl_info row missing               ⇒ absent
@@ -608,6 +609,8 @@ def _probe_ddl(row, payload=None):
     status = rec["status"]
     if status == "Completed":
         return "complete"
+    if status == "Queued":
+        return "still"
     if status == "Downloading":
         alive = _ddl_link_alive(rec["link"] or rec["mainlink"])
         if alive is None:
@@ -620,6 +623,9 @@ _DEFAULT_PROBES = {
     "torrent": _probe_torrent,
     "rtorrent": _probe_torrent,
     "deluge": _probe_torrent,
+    "qbittorrent": _probe_torrent,
+    "transmission": _probe_torrent,
+    "utorrent": _probe_torrent,
     "nzb": _probe_nzb,
     "sab": _sab_history_or_queue,
     "sabnzbd": _sab_history_or_queue,
@@ -650,6 +656,11 @@ def _resolve_downloader(row, payload=None):
     if row.get("hash"):
         return "torrent"
     return "nzb"
+
+
+def asks_download_client(row):
+    """Whether classifying this row asks a torrent or usenet client."""
+    return str(_resolve_downloader(row)).lower() != "ddl"
 
 
 def classify_details(row, probes=None, payload=None, keep_history=False):

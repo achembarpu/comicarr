@@ -81,7 +81,15 @@ export function useSeriesDetail(
 ): UseQueryResult<SeriesDetail> {
   return useQuery({
     queryKey: ["series", comicId],
-    queryFn: () => apiRequest<SeriesDetail>("GET", `/api/series/${comicId}`),
+    // A dead network share never answers. Without the signal, each series left
+    // behind keeps one of the browser's few connections.
+    queryFn: ({ signal }) =>
+      apiRequest<SeriesDetail>(
+        "GET",
+        `/api/series/${comicId}`,
+        undefined,
+        signal,
+      ),
     enabled: !!comicId,
   });
 }
@@ -320,6 +328,27 @@ export function useSetMangaVolumeEnd(): UseMutationResult<
       ),
     onSuccess: (_, { comicId }) => {
       invalidateSeriesAcquisitionQueries(queryClient, comicId);
+    },
+  });
+}
+
+/** Search for a manga volume again after Stop wanting. */
+export function useWantMangaVolume(): UseMutationResult<
+  unknown,
+  Error,
+  { comicId: string; volume: string }
+> {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ comicId, volume }) =>
+      apiRequest(
+        "PATCH",
+        `/api/series/${comicId}/volumes/${encodeURIComponent(volume)}`,
+        { wanted: true },
+      ),
+    onSuccess: (_, { comicId }) => {
+      queryClient.invalidateQueries({ queryKey: ["series", comicId] });
     },
   });
 }

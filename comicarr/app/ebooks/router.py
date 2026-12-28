@@ -17,8 +17,9 @@ from typing import Annotated, Literal
 import requests
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
-from starlette.responses import FileResponse, Response
+from starlette.responses import Response
 
+from comicarr.app.core.file_response import ComicFileResponse
 from comicarr.app.core.security import require_session
 from comicarr.app.ebooks import acquisition, artwork, epub, files, metadata, service
 
@@ -301,4 +302,4 @@ def download(book_id: str):
     path = service.library_file(book)
     if path is None:
         raise HTTPException(404, "The EPUB is unavailable.")
-    return FileResponse(path, media_type=epub.MIME, filename=service.attachment_name(book))
+    return ComicFileResponse(path, media_type=epub.MIME, filename=service.attachment_name(book))

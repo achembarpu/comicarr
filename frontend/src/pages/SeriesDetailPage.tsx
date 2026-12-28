@@ -16,7 +16,6 @@ import {
   Search,
   TextSearch,
   Trash2,
-  ChevronLeft,
 } from "lucide-react";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import KindBadge from "@/components/ui/KindBadge";
@@ -35,7 +34,7 @@ import {
 import { SeriesContentKind } from "@/components/series/SeriesContentKind";
 import { SeriesSearchProviders } from "@/components/series/SeriesSearchProviders";
 import { SeriesFolder } from "@/components/series/SeriesFolder";
-import { useIsMobile } from "@/hooks/use-mobile";
+import MediaDetailHeader from "@/components/layout/MediaDetailHeader";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useSearchBlockers } from "@/hooks/useAcquisitionHealth";
 import type { SearchBlocker } from "@/lib/searchBlockers";
@@ -250,7 +249,7 @@ export default function SeriesDetailPage() {
   // Compact bar: shown once the hero has scrolled out of the body scroller.
   // In the split layout the body never scrolls, so the hero stays put.
   const heroRef = useRef<HTMLDivElement>(null);
-  const isMobile = useIsMobile();
+
   const [compact, setCompact] = useState(false);
   const onBodyScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
     const hero = heroRef.current;
@@ -499,7 +498,10 @@ export default function SeriesDetailPage() {
   const isPaused = comic.Status?.toLowerCase() === "paused";
   const allowPacks = [undefined, null, "", 1, "1"].includes(comic.AllowPacks);
   const ignoreType = Boolean(comic.IgnoreType);
-  const coverSrc = seriesCoverSrc(comic.ComicID);
+  // An add opens this page before the cover and the issues are here.
+  const filling = allIssues.length === 0 && !comic.LatestDate;
+  const coverSrc =
+    filling && !comic.ComicImageURL ? null : seriesCoverSrc(comic.ComicID);
 
   const handleSearchSettingChange = async (
     setting: "allowPacks" | "ignoreType",
@@ -886,94 +888,38 @@ export default function SeriesDetailPage() {
         data-testid="series-body-scroll"
       >
         <div ref={heroRef} className="relative shrink-0 overflow-hidden">
-          {/* Blurred cover wash: the series' own colors, kept faint. */}
-          {coverSrc && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-[300px] opacity-[0.16] dark:opacity-25"
-              style={{
-                backgroundImage: `url(${coverSrc})`,
-                backgroundSize: "cover",
-                backgroundPosition: "center 30%",
-                filter: "blur(48px) saturate(1.2)",
-                maskImage: "linear-gradient(to bottom, black, transparent)",
-              }}
-            />
-          )}
-
-          <div className="relative px-4 pt-4 md:px-8 md:pt-5">
-            <nav
-              aria-label={t`Breadcrumb`}
-              className="mb-4 flex items-center gap-2 text-[13px] text-foreground-2 md:mb-5"
-            >
-              <Link
-                to="/library"
-                className="inline-flex items-center gap-1 hover:text-foreground max-md:text-[15px]"
-              >
-                <ChevronLeft
-                  className="size-5 -ms-1 md:hidden"
-                  aria-hidden="true"
-                />
-                <Trans>Library</Trans>
-              </Link>
-              <span className="text-muted-foreground max-md:hidden">/</span>
-              <span className="truncate text-foreground max-md:hidden">
-                {comic.ComicName}
-              </span>
-              <span className="mono-meta ms-auto hidden shrink-0 sm:inline">
+          <MediaDetailHeader
+            title={comic.ComicName}
+            kind={contentKind}
+            coverSrc={coverSrc}
+            description={comic.Description}
+            backTo="/library"
+            source={
+              <>
                 {providerCode}:{comic.ComicID} · {seriesSyncLabel(comic)}
-              </span>
-            </nav>
-
-            <div className="grid grid-cols-[96px_minmax(0,1fr)] items-end gap-4 md:flex md:flex-row md:items-start md:gap-5">
-              <div className="aspect-[2/3] w-24 shrink-0 overflow-hidden rounded-md bg-surface-2 shadow-sm">
-                {coverSrc && (
-                  <img
-                    src={coverSrc}
-                    alt={comic.ComicName}
-                    className="h-full w-full object-cover"
-                    onError={(event) => {
-                      event.currentTarget.style.display = "none";
-                    }}
-                  />
-                )}
-              </div>
-
-              <div className="min-w-0 flex-1 pt-1">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.02em] md:text-[28px]">
-                    {comic.ComicName}
-                  </h1>
-                  <KindBadge kind={contentKind} />
-                </div>
-
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-foreground-2">
-                  <span className="inline-flex items-center gap-1.5">
-                    <StatusDot tone={statusTone} />
-                    {statusWord}
+              </>
+            }
+            metadata={
+              <>
+                <span className="inline-flex items-center gap-1.5">
+                  <StatusDot tone={statusTone} />
+                  {statusWord}
+                </span>
+                {(comic.ComicPublisher || comic.ComicYear) && (
+                  <span>
+                    {[comic.ComicPublisher, comic.ComicYear]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </span>
-                  {(comic.ComicPublisher || comic.ComicYear) && (
-                    <span>
-                      {[comic.ComicPublisher, comic.ComicYear]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  )}
-                  <span className="font-mono text-xs text-foreground">
-                    {heldCount} / {total}
-                  </span>
-                  {progressSummary && <span>{progressSummary}</span>}
-                </div>
-
-                {comic.Description && !isMobile && (
-                  <p
-                    className="mt-2 max-h-40 max-w-[640px] overflow-y-auto text-[13px] leading-relaxed text-foreground-2"
-                    data-testid="series-description"
-                  >
-                    {comic.Description}
-                  </p>
                 )}
-
+                <span className="font-mono text-xs text-foreground">
+                  {heldCount} / {total}
+                </span>
+                {progressSummary && <span>{progressSummary}</span>}
+              </>
+            }
+            links={
+              <>
                 {seriesData.providerLinks &&
                 seriesData.providerLinks.length > 0 ? (
                   <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -991,14 +937,10 @@ export default function SeriesDetailPage() {
                     ))}
                   </div>
                 ) : null}
-              </div>
-
-              {comic.Description && isMobile && (
-                <p className="col-span-2 line-clamp-3 text-[13px] leading-relaxed text-foreground-2">
-                  {comic.Description}
-                </p>
-              )}
-              <div className="col-span-2 flex shrink-0 flex-wrap items-center gap-2 md:pt-12">
+              </>
+            }
+            actions={
+              <>
                 <SearchMissingButton
                   blocker={searchBlocker}
                   missing={wanted}
@@ -1082,37 +1024,39 @@ export default function SeriesDetailPage() {
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-              </div>
-            </div>
-
-            {/* Owned, in progress, the rest: one bar, no percentage score. */}
-            {mangaView ? (
-              <MangaCoverageBar progress={mangaView.progress} />
-            ) : (
-              <div
-                className="mt-5 flex h-1 gap-0.5 overflow-hidden rounded-full"
-                role="img"
-                aria-label={
-                  progressSummary
-                    ? t`${completionPct}% held: ${have} of ${total}, ${progressSummary}`
-                    : t`${completionPct}% held: ${have} of ${total}`
-                }
-              >
-                {segments.length === 0 ? (
-                  <div className="flex-1 bg-surface-3" />
+              </>
+            }
+            progress={
+              <>
+                {/* Owned, in progress, the rest: one bar, no percentage score. */}
+                {mangaView ? (
+                  <MangaCoverageBar progress={mangaView.progress} />
                 ) : (
-                  segments.map((segment) => (
-                    <div
-                      key={segment.key}
-                      className={segment.fill}
-                      style={{ flexGrow: segment.value }}
-                    />
-                  ))
+                  <div
+                    className="mt-5 flex h-1 gap-0.5 overflow-hidden rounded-full"
+                    role="img"
+                    aria-label={
+                      progressSummary
+                        ? t`${completionPct}% held: ${have} of ${total}, ${progressSummary}`
+                        : t`${completionPct}% held: ${have} of ${total}`
+                    }
+                  >
+                    {segments.length === 0 ? (
+                      <div className="flex-1 bg-surface-3" />
+                    ) : (
+                      segments.map((segment) => (
+                        <div
+                          key={segment.key}
+                          className={segment.fill}
+                          style={{ flexGrow: segment.value }}
+                        />
+                      ))
+                    )}
+                  </div>
                 )}
-              </div>
-            )}
-          </div>
-
+              </>
+            }
+          />
           <div className="relative mt-4">
             <TabRow ariaLabel={t`Series sections`}>
               {mangaView && mangaView.volumes.length > 0 ? (
@@ -1324,7 +1268,14 @@ export default function SeriesDetailPage() {
                       role="cell"
                       className="px-5 py-8 text-center mono-meta"
                     >
-                      <Trans>no issues to display</Trans>
+                      {filling ? (
+                        <Trans>
+                          Nothing here yet. If the list does not fill in within
+                          a few minutes, refresh the series.
+                        </Trans>
+                      ) : (
+                        <Trans>no issues to display</Trans>
+                      )}
                     </div>
                   </div>
                 ) : (

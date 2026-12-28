@@ -29,6 +29,7 @@ const REASON_LEXICON = (): Record<string, string> => ({
   issue_not_found: t`the issue isn't in the library`,
   file_not_found: t`the comic file wasn't found`,
   metadata_write_failed: t`the metadata couldn't be written to the file`,
+  rar_named_cbz: t`the file is a RAR archive named .cbz — rename it to .cbr to tag it`,
   metatag_copy_failed: t`the tagged file couldn't be copied to the library`,
   cv_batch_limit: t`tagging this many issues would go over the Comic Vine batch limit`,
   nothing_to_search: t`no wanted issues to search for`,
@@ -63,6 +64,7 @@ const REASON_LEXICON = (): Record<string, string> => ({
   torrent_staging_error: t`the completed torrent archives could not be copied for post-processing`,
   torrent_monitor_unreachable: t`torrent client was unreachable while the download was still in progress`,
   torrent_autosnatch_script_error: t`the auto-snatch script failed while retrieving a completed torrent`,
+  torrent_copy_failed: t`Comicarr couldn't copy the finished torrent, so it left its files alone`,
   // Download failures Comicarr handles itself, so they never reach Needs you.
   download_gone: t`the downloader no longer has this download`,
   download_failed_researching: t`the download failed, so Comicarr is searching for another copy`,

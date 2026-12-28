@@ -103,7 +103,7 @@ test("search list and weekly pull keep the title readable on a phone", async ({
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/search?q=spider&type=comic&view=list");
-  // v2 Add a series keeps publisher and year in one meta line at every width.
+  // Library search keeps publisher and year in one meta line at every width.
   const desktopSearch = page
     .getByTestId("search-result-row")
     .first()

@@ -30,6 +30,8 @@ from comicarr.app.common.text_dates import parse_text_date
 from comicarr.app.core import logger, runtime
 from comicarr.app.metadata.series_type import resolve_series_edition
 
+IMPRINT_WAIT_SECONDS = 15
+
 # Publisher names ComicVine reports for an imprint, and the name to file under.
 IMPRINT_MAPPING = {
     "Homage Comics": "Homage",
@@ -42,6 +44,9 @@ IMPRINT_MAPPING = {
 
 
 # Request types whose responses are JSON rather than XML.
+# The status_code of a JSON answer when the request limit is reached.
+_RATE_LIMITED = 107
+
 _JSON_RTYPES = frozenset({"single_issue", "db_updater", "weekly_releases", "weekly_volumes"})
 
 # ComicVine fills in store dates as a week goes on, so a cached answer for the
@@ -77,6 +82,12 @@ def _error_in(dom):
     """
     error = _first_text(dom, "error")
     return None if error in (None, "OK") else error
+
+
+def limit_reached_since(started):
+    """Whether ComicVine refused a request for its limit after ``started``, a ``time.monotonic()`` value."""
+    reached = runtime.current().cv_limit_reached_at
+    return reached is not None and reached >= started
 
 
 def pulldetails(comicid, rtype, issueid=None, offset=1, arclist=None, comicidlist=None, dateinfo=None):
@@ -169,6 +180,18 @@ def pulldetails(comicid, rtype, issueid=None, offset=1, arclist=None, comicidlis
             + "&field_list=name,id,start_year,publisher,description,deck,aliases,count_of_issues&offset="
             + str(offset)
         )
+    elif rtype == "volumes":
+        # The fields of a search result, see mb.pullsearch.
+        PULLURL = (
+            runtime.current().cv_url
+            + "volumes/?api_key="
+            + str(comicapi)
+            + "&format=xml&filter=id:"
+            + str(comicidlist)
+            + "&field_list=id,name,start_year,site_detail_url,count_of_issues,image,publisher,deck,description,first_issue,last_issue"
+            + "&offset="
+            + str(offset)
+        )
     elif rtype == "import":
         PULLURL = (
             runtime.current().cv_url
@@ -250,9 +273,18 @@ def pulldetails(comicid, rtype, issueid=None, offset=1, arclist=None, comicidlis
 
     try:
         if rtype in _JSON_RTYPES:
+            dom = r.json()
+            status = dom.get("status_code") if isinstance(dom, dict) else None
+            if status not in (None, 1):
+                if status == _RATE_LIMITED:
+                    runtime.current().cv_limit_reached_at = time.monotonic()
+                logger.warn(
+                    "[COMICVINE] ComicVine answered the %s request with an error: %s"
+                    % (rtype, dom.get("error") or status)
+                )
+                return False if rtype == "db_updater" else None
             if cacheable:
                 runtime.current().cv_cache.set(PULLURL, r.text.encode("utf-8"), get_cache_ttl_for_rtype(rtype))
-            dom = r.json()
         else:
             dom = parseString(r.content)
             error = _error_in(dom)
@@ -1365,6 +1397,12 @@ def get_imprint_volume_and_booktype(
     publisherImprint = None
 
     if series is True:
+        refresh = runtime.current().imprint_refresh
+        if not runtime.current().publisher_imprints and refresh is not None:
+            # First start: the list is still downloading, and a series saved
+            # without it would be filed under the wrong publisher. Wait once.
+            refresh.join(IMPRINT_WAIT_SECONDS)
+            runtime.current().imprint_refresh = None
         try:
             for k, v in runtime.current().publisher_imprints.items():
                 if k == "publishers":

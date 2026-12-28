@@ -25,6 +25,7 @@ import re
 import unicodedata
 
 from comicarr.app.common import configured as configured
+from comicarr.app.common.filesystem import without_torrent_copies
 from comicarr.app.common.numbers import ISSUE_EXCEPTIONS
 from comicarr.app.common.series_names import (
     DYNAMIC_HANDLERS,
@@ -1711,7 +1712,7 @@ class FileChecker(object):
             from comicarr.app.core.tables import issues, snatched
 
             stmt = (
-                select(snatched.c.crc, issues.c.IssueID)
+                select(snatched.c.crc)
                 .select_from(snatched.join(issues, snatched.c.IssueID == issues.c.IssueID))
                 .where(
                     and_(
@@ -1729,8 +1730,7 @@ class FileChecker(object):
                         ),
                     )
                 )
-                .group_by(snatched.c.crc)
-                .order_by(snatched.c.DateAdded)
+                .distinct()
             )
             with db.get_engine().connect() as conn:
                 return set(conn.scalars(stmt))
@@ -1738,7 +1738,8 @@ class FileChecker(object):
         # An empty or ignored-only folder needs no torrent history. A loaded
         # empty set is still valid for every remaining directory in this scan.
         processed = None
-        for dirname, _subs, files in os.walk(dir):
+        for dirname, subs, files in os.walk(dir):
+            subs[:] = without_torrent_copies(subs)
             for fname in files:
                 if dirname == dir:
                     direc = None

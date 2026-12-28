@@ -13,9 +13,16 @@ One corrupt archive, or a temporary directory that is already gone, used to
 raise out of the loop and leave every later issue in the batch untagged.
 """
 
+from types import SimpleNamespace
+
 import pytest
 
+from comicarr.app.activity import producers
+from comicarr.app.core import runtime
 from comicarr.app.metadata import service as metadata_service
+from comicarr.app.metadata import tagging
+from tests.fakes import pipeline
+from tests.fakes.rar import rar_archive
 
 COMIC = {"ComicID": "100", "ComicName": "Example", "ComicYear": "2020"}
 ISSUES = [{"IssueID": "1"}, {"IssueID": "2"}, {"IssueID": "3"}]
@@ -46,6 +53,14 @@ def test_one_failing_issue_does_not_stop_the_batch(tagged, worker):
 
 def test_failures_are_counted(tagged):
     assert metadata_service._tag_each_issue(COMIC, ISSUES) == 1
+
+
+def test_a_run_stops_when_comicvine_reached_its_limit(tagged, monkeypatch):
+    """#1818"""
+    monkeypatch.setattr(metadata_service.cv, "limit_reached_since", lambda _started: len(tagged["tagged"]) == 1)
+
+    assert metadata_service._tag_each_issue(COMIC, ISSUES) == 2
+    assert tagged["tagged"] == ["1"]
 
 
 def test_cache_dir_already_gone_is_not_an_error(tmp_path):
@@ -139,3 +154,41 @@ def test_failed_copy_keeps_the_original(tmp_path, monkeypatch, multiple_dest_dir
     assert original.exists()
     assert not (tmp_path / tagged.name).exists()
     assert rescanned == []
+
+
+@pytest.mark.parametrize(
+    ("content", "reason"),
+    [
+        (rar_archive({"page01.jpg": b"one"}), "rar_named_cbz"),
+        (pipeline.comic_archive().replace(b"page", b"pagE", 1), "bad_archive"),
+    ],
+    ids=["rar-named-cbz", "bad-checksum"],
+)
+def test_the_activity_names_why_a_file_was_not_tagged(tmp_path, monkeypatch, content, reason):
+    original = tmp_path / "Example 001 (2020).cbz"
+    original.write_bytes(content)
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    config = SimpleNamespace(
+        CACHE_DIR=str(cache),
+        CBR2CBZ_ONLY=False,
+        COMICVINE_API="key",
+        CT_CBZ_OVERWRITE=False,
+        CT_TAG_CBL=False,
+        CT_TAG_CR=True,
+        FILE_OPTS="move",
+    )
+    issue = dict.fromkeys(("ComicVersion", "AgeRating"), None) | COMIC
+    issue |= {"IssueID": "1", "ComicLocation": str(tmp_path), "Location": original.name}
+    events = []
+    monkeypatch.setattr(metadata_service.db, "raw_select_one", lambda *a, **k: issue)
+    monkeypatch.setattr(metadata_service, "cmtag_series_arguments", lambda *a, **k: {})
+    monkeypatch.setattr(producers, "emit_tag_activity", lambda status, **k: events.append((status, k["reason_code"])))
+    monkeypatch.setattr(tagging, "sendnotify", lambda *a: None)
+    monkeypatch.setattr(runtime.current(), "config", config, raising=False)
+
+    assert metadata_service._do_manual_metatag("1") is False
+
+    assert events == [("failed", reason)]
+    assert original.read_bytes() == content
+    assert list(cache.iterdir()) == []

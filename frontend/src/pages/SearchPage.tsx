@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import PageShell from "@/components/layout/PageShell";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import {
   Select,
   SelectContent,
@@ -32,9 +33,10 @@ import SearchResultsTable from "@/components/search/SearchResultsTable";
 import SearchResultsGrid from "@/components/search/SearchResultsGrid";
 import { Skeleton } from "@/components/ui/skeleton";
 import EmptyState from "@/components/ui/EmptyState";
+import { cn } from "@/lib/utils";
 import { SEGMENTED_GROUP, SEGMENTED_ITEM } from "@/lib/segmented";
 import { DataTableFooter } from "@/components/data-table/DataTableFooter";
-import type { ContentType } from "@/types/entities";
+import type { ContentType, SearchResult } from "@/types/entities";
 
 const SEARCH_VIEW_KEY = "comicarr-search-view";
 
@@ -100,6 +102,9 @@ const mangaSortMapping: Record<string, string> = {
   latest: "latest",
 };
 
+const rowIds = (data?: { results: SearchResult[] }) =>
+  data?.results.map((row) => row.comicid).join();
+
 export default function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { comicsEnabled, comicsConfigured, mangaEnabled, isLoaded } =
@@ -118,26 +123,17 @@ export default function SearchPage() {
   const isGridView = view === "grid";
 
   const rawType = searchParams.get("type");
-  const urlType: SearchMode | null =
-    rawType === "ebook"
-      ? "ebook"
-      : rawType === "manga"
-        ? "manga"
-        : rawType === "comic"
-          ? "comic"
-          : null;
-  // Falling back early flipped a reloaded ?type=manga page to Comics (#1497).
-  const searchMode: SearchMode = urlType
-    ? !isLoaded
-      ? urlType
-      : urlType === "manga" && !mangaEnabled
-        ? "comic"
-        : urlType === "comic" && !comicsEnabled
-          ? "manga"
-          : urlType
-    : comicsEnabled
-      ? "comic"
-      : "manga";
+  const urlType =
+    rawType === "ebook" || rawType === "manga" || rawType === "comic"
+      ? rawType
+      : null;
+  const modes: SearchMode[] = [];
+  if (comicsEnabled) modes.push("comic");
+  if (mangaEnabled) modes.push("manga");
+  modes.push("ebook");
+  // Keep an explicit URL choice until the configured sources have loaded.
+  const searchMode =
+    urlType && (!isLoaded || modes.includes(urlType)) ? urlType : modes[0];
 
   const [searchQuery, setSearchQuery] = useState(urlQuery);
   const isEbook = searchMode === "ebook";
@@ -180,9 +176,46 @@ export default function SearchPage() {
     : searchMode === "manga"
       ? mangaSearch
       : comicSearch;
-  const { data, isLoading, error } = activeSearch;
+  const { data: latest, error: failure, isLoading } = activeSearch;
+  // A request that fails while the rest is read must not take away the rows.
+  const error = latest?.sorting ? null : failure;
+  const sorting =
+    latest?.sorting && failure
+      ? { ...latest.sorting, error: failure.message }
+      : latest?.sorting;
+  // While the server reads the results to sort them, each answer can move rows.
+  // From the moment the user points at, taps, scrolls or tabs into the list its
+  // rows stay, and a button brings the newer ones.
+  const listKey = JSON.stringify([
+    searchMode,
+    urlQuery,
+    urlSort,
+    urlSize,
+    urlPage,
+  ]);
+  const [kept, setKept] = useState<{ key: string; data: typeof latest }>();
+  if (kept && kept.key !== listKey) setKept(undefined);
+  const data = kept?.key === listKey && latest ? kept.data : latest;
+  const hasNewerRows = rowIds(data) !== rowIds(latest);
+  const keepRows = () => {
+    if (sorting && !kept && searchResults.length > 0)
+      setKept({ key: listKey, data: latest });
+  };
   const searchResults = data?.results || [];
-  const pagination = data?.pagination;
+  const pagination = sorting || hasNewerRows ? undefined : latest?.pagination;
+  // Until then the header keeps the room for its counts free, so that they don't
+  // move the rows when they appear.
+  const headerCounts = latest?.pagination;
+  const headerCountsClass = pagination ? "" : "invisible";
+  // Kept rows were sorted among the results of their time.
+  const read = (hasNewerRows ? data : latest)?.sorting?.read ?? 0;
+  const sortingNote = sorting
+    ? sorting.error
+      ? t`Sorted among the ${ph({ read })} of ${ph({ total: sorting.total })} results that were read. ${ph({ reason: sorting.error })}`
+      : t`Sorted among the ${ph({ read })} of ${ph({ total: sorting.total })} results read so far.`
+    : hasNewerRows
+      ? t`All results are read.`
+      : null;
   const sortOptions = SORT_OPTIONS[searchMode];
 
   const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
@@ -254,27 +287,26 @@ export default function SearchPage() {
   const pageCount = Math.max(totalPages, urlPage);
   // A page can come back empty when everything on it was filtered out.
   const hasRows = searchResults.length > 0;
-  const startIndex = pagination && hasRows ? pagination.offset + 1 : 0;
+  const startIndex = headerCounts && hasRows ? headerCounts.offset + 1 : 0;
   const endIndex =
-    pagination && hasRows ? pagination.offset + (pagination.returned ?? 0) : 0;
+    headerCounts && hasRows
+      ? headerCounts.offset + (headerCounts.returned ?? 0)
+      : 0;
 
-  const modes: SearchMode[] = [];
-  if (comicsEnabled) modes.push("comic");
-  if (mangaEnabled) modes.push("manga");
-  modes.push("ebook");
-
-  const resultCount = pagination?.total ?? 0;
-  const providerNote = isEbook
-    ? t`Searched Open Library`
-    : searchMode === "manga"
-      ? t`Searched MangaDex`
+  const resultCount = headerCounts?.total ?? 0;
+  const providerNotes = {
+    comicvine: t`Searched ComicVine`,
+    metron: t`Searched Metron`,
+    mangadex: t`Searched MangaDex`,
+    myanimelist: t`Searched MyAnimeList`,
+  };
+  const providerNote =
+    isEbook ||
+    searchResults.some((result) => result.metadata_source === "openlibrary")
+      ? t`Searched Open Library`
       : searchResults.some((result) => result.metadata_source === "gcd")
         ? t`Searched Grand Comics Database`
-        : searchResults.some(
-              (result) => result.metadata_source === "openlibrary",
-            )
-          ? t`Searched Open Library`
-          : t`Searched ComicVine and Metron`;
+        : latest?.searched && providerNotes[latest.searched];
 
   return (
     <PageShell scroll="own" className="overflow-hidden">
@@ -291,25 +323,54 @@ export default function SearchPage() {
           </Link>
           <span className="text-muted-foreground">/</span>
           <span className="text-foreground">
-            {isEbook ? t`Add an ebook` : t`Add a series`}
+            <Trans>Add to library</Trans>
           </span>
         </nav>
-        <h1 className="text-2xl font-semibold leading-tight tracking-tight">
-          {isEbook ? t`Add an ebook` : t`Add a series`}
-        </h1>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          <h1 className="text-2xl font-semibold leading-tight tracking-tight">
+            <Trans>Add to library</Trans>
+          </h1>
+          {modes.length > 1 && (
+            <div
+              role="group"
+              aria-label={t`Content kind`}
+              className={SEGMENTED_GROUP}
+            >
+              {modes.map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={searchMode === mode}
+                  onClick={() => handleSearchModeChange(mode)}
+                  className={SEGMENTED_ITEM}
+                >
+                  {mode === "ebook"
+                    ? t`Ebooks`
+                    : mode === "manga"
+                      ? t`Manga`
+                      : t`Comics`}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <p data-testid="page-header-meta" role="status" className="sr-only">
           {urlQuery
-            ? isLoading
+            ? isLoading || (sorting && !sorting.error)
               ? t`searching "${urlQuery}"…`
-              : plural(resultCount, {
+              : (sortingNote ??
+                plural(resultCount, {
                   one: `# result for "${urlQuery}"`,
                   other: `# results for "${urlQuery}"`,
-                })
+                }))
             : t`find comics, manga and ebooks to add`}
         </p>
 
-        <form onSubmit={handleSearch} className="mt-5">
-          <div className="flex h-10 items-center gap-3 rounded-lg border border-border-strong bg-surface-1 px-3.5 transition-[border-color,box-shadow] focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/25">
+        <form
+          onSubmit={handleSearch}
+          className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center"
+        >
+          <div className="flex h-10 min-w-0 flex-1 items-center max-sm:flex-none gap-3 rounded-lg border border-border-strong bg-surface-1 px-3.5 transition-[border-color,box-shadow] focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/25">
             <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
             <input
               ref={inputRef}
@@ -326,8 +387,8 @@ export default function SearchPage() {
                 isEbook
                   ? t`Title, author or ISBN`
                   : searchMode === "manga"
-                    ? t`Search manga by title, or paste a ComicVine or MangaDex link`
-                    : t`Search comics by title, or paste a ComicVine or MangaDex link`
+                    ? t`Search manga by title or MangaDex link`
+                    : t`Search comics by title or ComicVine link`
               }
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -335,7 +396,7 @@ export default function SearchPage() {
             />
             {urlQuery && !isLoading && pagination && (
               <span className="mono-meta hidden sm:inline shrink-0">
-                <Trans>{resultCount} results</Trans>
+                {plural(resultCount, { one: "# result", other: "# results" })}
               </span>
             )}
             <Button
@@ -356,7 +417,7 @@ export default function SearchPage() {
           </div>
           {isEbook && (
             <Input
-              className="mt-2 h-8 max-w-xs"
+              className="h-10 sm:w-48"
               maxLength={250}
               aria-label={t`Filter by author`}
               placeholder={t`Filter by author`}
@@ -365,41 +426,35 @@ export default function SearchPage() {
             />
           )}
         </form>
+        {isLoaded &&
+          searchMode === "comic" &&
+          !comicsConfigured &&
+          !hasRows && (
+            <Callout
+              tone="warning"
+              className="mt-3 text-[13px]"
+              data-testid="search-missing-key"
+            >
+              <Trans>
+                Comic search needs a Comic Vine API key.{" "}
+                <Link
+                  to="/settings?section=api"
+                  className="font-medium underline underline-offset-2"
+                >
+                  Add it in Sources and keys
+                </Link>
+              </Trans>
+            </Callout>
+          )}
 
         <div className="flex flex-wrap items-center gap-3 border-b border-border-subtle py-4">
-          {modes.length > 1 && (
-            <div
-              role="group"
-              aria-label={t`Content kind`}
-              className={SEGMENTED_GROUP}
-            >
-              {modes.map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  aria-pressed={searchMode === mode}
-                  onClick={() => handleSearchModeChange(mode)}
-                  className={SEGMENTED_ITEM}
-                >
-                  {mode === "ebook"
-                    ? t`Ebooks`
-                    : mode === "manga"
-                      ? t`Manga`
-                      : t`Comics`}
-                  {searchMode === mode && urlQuery && pagination && (
-                    <span className="mono-meta">{resultCount}</span>
-                  )}
-                </button>
-              ))}
-            </div>
-          )}
-          {urlQuery && pagination && !isLoading && (
-            <span className="mono-meta">
-              {t`${startIndex}–${endIndex} of ${ph({ total: pagination.total })}`}
+          {urlQuery && headerCounts && !isLoading && (
+            <span className={cn("mono-meta", headerCountsClass)}>
+              {t`${startIndex}–${endIndex} of ${ph({ total: headerCounts.total })}`}
             </span>
           )}
           <div className="ms-auto flex items-center gap-3">
-            {urlQuery && pagination && !error && !isLoading && (
+            {urlQuery && headerCounts && !error && !isLoading && (
               <span className="hidden text-[13px] text-foreground-2 md:inline">
                 {providerNote}
               </span>
@@ -448,7 +503,14 @@ export default function SearchPage() {
       </div>
 
       {/* Results area — full-bleed, and the only thing that scrolls. */}
-      <div ref={resultsRef} className="flex-1 min-h-0 overflow-auto">
+      <div
+        ref={resultsRef}
+        className="flex-1 min-h-0 overflow-auto"
+        onPointerDown={keepRows}
+        onPointerMove={keepRows}
+        onScroll={keepRows}
+        onFocus={keepRows}
+      >
         {isLoading &&
           (isGridView ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 px-8 py-4">
@@ -495,15 +557,19 @@ export default function SearchPage() {
           </div>
         )}
 
-        {!isLoading && !error && urlQuery && searchResults.length === 0 && (
-          <div className="px-8 py-6">
-            <EmptyState
-              variant="search"
-              eyebrow={t`SEARCH · NO MATCH`}
-              description={t`No results for "${urlQuery}". Try a different query or check spelling.`}
-            />
-          </div>
-        )}
+        {!isLoading &&
+          !error &&
+          !sorting &&
+          urlQuery &&
+          searchResults.length === 0 && (
+            <div className="px-8 py-6">
+              <EmptyState
+                variant="search"
+                eyebrow={t`SEARCH · NO MATCH`}
+                description={t`No results for "${urlQuery}". Try a different query or check spelling.`}
+              />
+            </div>
+          )}
 
         {!isLoading && !error && searchResults.length > 0 && isGridView && (
           <SearchResultsGrid results={searchResults} contentType={searchMode} />
@@ -563,6 +629,31 @@ export default function SearchPage() {
           </div>
         )}
       </div>
+
+      {/* Stands where the pager will be, so that it never moves the rows. */}
+      {sortingNote && (
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-border-subtle bg-background px-8 py-1.5 text-[13px] text-foreground-2">
+          <span>{sortingNote}</span>
+          {hasNewerRows && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setKept(undefined);
+                // The button goes away: leave the keyboard at the list.
+                const list = resultsRef.current;
+                if (list) {
+                  list.tabIndex = -1;
+                  list.focus({ preventScroll: true });
+                }
+              }}
+            >
+              {sorting ? t`Update list` : t`Show them in order`}
+            </Button>
+          )}
+        </div>
+      )}
 
       {/* Pager — sibling of the scroll region, so it rides the viewport edge. */}
       {!isLoading && !error && (hasRows || pageCount > 1) && pagination && (

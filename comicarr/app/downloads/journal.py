@@ -434,7 +434,8 @@ def _try_reset_terminal_attempt(conn, key, stage, new_rank, upd_values):
     legitimately supersedes the closed attempt — reset the row.
 
     Supersedable means a terminal `failed` row, a `manual_review` row an
-    operator has already resolved, or a `post_processed` row whose issue is
+    operator has already resolved, a `cancelled` row (for RESERVED only), or a
+    `post_processed` row whose issue is
     no longer in the library (Status is not Downloaded/Archived, or the
     verified file is gone). See ``_SUPERSEDABLE_TERMINALS`` for the failed /
     manual_review split; an unresolved manual_review row is left terminal on
@@ -482,7 +483,7 @@ def _try_reset_terminal_attempt(conn, key, stage, new_rank, upd_values):
         .where(pipeline_journal.c.release_key == key)
         .where(
             _supersedable_terminal_predicate(
-                allow_post_processed=allow_post_processed, allow_collection_cancelled=allow_collection_cancelled
+                stage, allow_post_processed=allow_post_processed, allow_collection_cancelled=allow_collection_cancelled
             )
         )
         .values(fail_reason=None, status=None, hash=None, **upd_values)
@@ -496,7 +497,7 @@ def _try_reset_terminal_attempt(conn, key, stage, new_rank, upd_values):
     return False
 
 
-def _supersedable_terminal_predicate(*, allow_post_processed=False, allow_collection_cancelled=False):
+def _supersedable_terminal_predicate(stage, *, allow_post_processed=False, allow_collection_cancelled=False):
     """SQL for "this terminal row may be superseded by a fresh re-snatch"."""
 
     clauses = [
@@ -506,6 +507,10 @@ def _supersedable_terminal_predicate(*, allow_post_processed=False, allow_collec
             pipeline_journal.c.status.in_(RESOLVED_STATUSES),
         ),
     ]
+    if stage == RESERVED:
+        # A new grab reserves first. A late SNATCHED belongs to the grab that
+        # was stopped while it was being sent, and must not revive it.
+        clauses.append(pipeline_journal.c.stage == CANCELLED)
     if allow_post_processed:
         clauses.append(pipeline_journal.c.stage == POST_PROCESSED)
     if allow_collection_cancelled:
@@ -568,7 +573,7 @@ def _library_holds_issue(conn, issueid):
     )
 
 
-def _is_supersedable_terminal(mapping, *, conn=None):
+def _is_supersedable_terminal(mapping, new_stage, *, conn=None):
     """Python mirror of :func:`_supersedable_terminal_predicate`."""
 
     stage = mapping.get("stage")
@@ -576,6 +581,8 @@ def _is_supersedable_terminal(mapping, *, conn=None):
         return True
     if stage == MANUAL_REVIEW and mapping.get("status") in RESOLVED_STATUSES:
         return True
+    if stage == CANCELLED:
+        return new_stage == RESERVED
     if stage == POST_PROCESSED:
         if conn is None:
             return False
@@ -583,13 +590,15 @@ def _is_supersedable_terminal(mapping, *, conn=None):
     return False
 
 
-def _apply_transition(conn, key, stage, new_rank, fields, payload, when):
+def _apply_transition(conn, key, stage, new_rank, fields, payload, when, only_at_stage=False):
     """Run the UPDATE-then-conditional-INSERT pair on an open connection.
 
     Returns True iff this call advanced (won) the row. Atomicity vs concurrent
     writers comes from the caller running this inside a single transaction.
     """
     existing_row = conn.execute(select(pipeline_journal).where(pipeline_journal.c.release_key == key)).fetchone()
+    if only_at_stage and (existing_row is None or existing_row._mapping["stage"] != stage):
+        return False
     existing_payload = (
         sanitize_payload(load_payload(existing_row._mapping.get("payload_json"))) if existing_row is not None else None
     )
@@ -604,7 +613,7 @@ def _apply_transition(conn, key, stage, new_rank, fields, payload, when):
     new_attempt = (
         existing_row is not None
         and (
-            _is_supersedable_terminal(existing_row._mapping, conn=conn)
+            _is_supersedable_terminal(existing_row._mapping, stage, conn=conn)
             or (collection_reservation and existing_row._mapping.get("stage") == CANCELLED)
         )
         and stage in _RESNATCH_STAGES
@@ -815,7 +824,7 @@ def _emit_activity_for_won_transition(
         return None
 
 
-def record_transition(release_key, stage, payload=None, conn=None, _activity_sink=None, **fields):
+def record_transition(release_key, stage, payload=None, conn=None, _activity_sink=None, only_at_stage=False, **fields):
     """Forward-only conditional advance for one release_key.
 
     Implemented as a monotonic conditional update plus insert-if-absent, the
@@ -839,6 +848,9 @@ def record_transition(release_key, stage, payload=None, conn=None, _activity_sin
     -then-RAISES discipline as db.upsert (a write exhausting the retry cap
     surfaces; it is never silently swallowed).
 
+    `only_at_stage`: add `payload` to a row that is still at `stage`, and do
+    nothing otherwise. Such a write never creates, advances or reopens a row.
+
     Optional `fields` (e.g. issueid, provider, downloader_type, nzbname, hash,
     fail_reason) are written alongside the stage so a row is reconstructable.
     """
@@ -851,7 +863,7 @@ def record_transition(release_key, stage, payload=None, conn=None, _activity_sin
 
     if conn is not None:
         prior_rank, prior_issueid, prior_provider = _prior_context(conn, release_key)
-        won = _apply_transition(conn, release_key, stage, new_rank, fields, payload, when)
+        won = _apply_transition(conn, release_key, stage, new_rank, fields, payload, when, only_at_stage)
         if won:
             logger.fdebug("[JOURNAL] advanced release_key=%s -> stage=%s (caller txn)" % (release_key, stage))
             activity_payload = _emit_activity_for_won_transition(
@@ -874,7 +886,7 @@ def record_transition(release_key, stage, payload=None, conn=None, _activity_sin
             activity_payload = None
             with db.get_engine().begin() as own_conn:
                 prior_rank, prior_issueid, prior_provider = _prior_context(own_conn, release_key)
-                won = _apply_transition(own_conn, release_key, stage, new_rank, fields, payload, when)
+                won = _apply_transition(own_conn, release_key, stage, new_rank, fields, payload, when, only_at_stage)
                 if won:
                     activity_payload = _emit_activity_for_won_transition(
                         stage,

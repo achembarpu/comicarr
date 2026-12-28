@@ -69,8 +69,8 @@ def _journal(**overrides):
 
 
 def test_registry_accounts_for_all_base_tokens():
-    assert len(reasons.KNOWN_BASE_TOKENS) == 39
-    assert len(reasons.REASON_PHRASES) == 26
+    assert len(reasons.KNOWN_BASE_TOKENS) == 40
+    assert len(reasons.REASON_PHRASES) == 27
     assert len(reasons.NON_ACTIONABLE_FLAT) == 12
     assert len(reasons.NON_ACTIONABLE_COMPOSITE) == 1
     # Every exclusion has a reconciliation obligation; no admitted token is excluded.

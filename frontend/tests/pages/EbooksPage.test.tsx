@@ -109,7 +109,9 @@ it("requests an ISBN edition, turns monitoring off, and imports an EPUB", async 
     new File(["synthetic"], "fixture.epub", { type: "application/epub+zip" }),
   );
   expect(
-    (await screen.findByRole("link", { name: "EPUB" })).getAttribute("href"),
+    (await screen.findByRole("link", { name: "Download EPUB" })).getAttribute(
+      "href",
+    ),
   ).toBe("/api/ebooks/OL123W/file");
 });
 
@@ -196,6 +198,7 @@ it("edits a book’s catalogue metadata and confirms recovery-copy removal", asy
   const user = userEvent.setup();
   renderLibrary();
   await user.click(await screen.findByRole("link", { name: "Glass Compass" }));
+  await user.click(await screen.findByRole("button", { name: "Settings" }));
   await user.click(
     await screen.findByRole("button", { name: "Edit metadata" }),
   );
@@ -307,4 +310,38 @@ it("pauses only the selected books and clears the selection after refresh", asyn
     expect(screen.queryByRole("button", { name: "Pause" })).toBeNull(),
   );
   expect(changed).toEqual(["One", "Three"]);
+});
+
+it("keeps the common heading and the draft while switching media types", async () => {
+  server.use(
+    http.get("/api/config", () =>
+      HttpResponse.json({
+        comicvine_enabled: true,
+        comicvine_api_set: true,
+        mangadex_enabled: true,
+      }),
+    ),
+  );
+  const user = userEvent.setup();
+  render(<SearchPage />, { route: "/search", useMemoryRouter: true });
+  await user.type(
+    screen.getByRole("textbox", { name: "Search comics" }),
+    "Foundation",
+  );
+  for (const [kind, field] of [
+    ["Manga", "Search manga"],
+    ["Ebooks", "Search ebooks"],
+    ["Comics", "Search comics"],
+  ]) {
+    await user.click(await screen.findByRole("button", { name: kind }));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+      "Add to library",
+    );
+    expect(
+      screen.getByRole<HTMLInputElement>("textbox", { name: field }).value,
+    ).toBe("Foundation");
+    expect(!!screen.queryByRole("textbox", { name: "Filter by author" })).toBe(
+      kind === "Ebooks",
+    );
+  }
 });

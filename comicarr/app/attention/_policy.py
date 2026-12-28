@@ -52,6 +52,7 @@ REASON_PHRASES = {
     "torrent_monitor_unreachable": "torrent client was unreachable while the download was still in progress",
     "torrent_autosnatch_script_error": "the auto-snatch script failed while retrieving a completed torrent",
     "torrent_staging_error": "the completed torrent archives could not be copied for post-processing",
+    "torrent_copy_failed": "Comicarr couldn't copy the finished torrent, so it left its files alone",
 }
 
 # Display-only token for a post-process rejection on a row that never recorded

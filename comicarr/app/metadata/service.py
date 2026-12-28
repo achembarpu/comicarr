@@ -26,6 +26,7 @@ from comicarr.app.core import db, logger, runtime
 from comicarr.app.core.workers import start_background_thread
 from comicarr.app.library import filers, getimage
 from comicarr.app.metadata import cv
+from comicarr.app.metadata.comicinfo import is_rar_named_cbz
 from comicarr.app.series import rescan as series_rescan
 
 
@@ -368,7 +369,7 @@ def _do_manual_metatag(issueid, comicid=None, group=False):
                 comicid=comicid,
                 comicname=comicname,
                 seriesyear=seriesyear,
-                reason_code="metadata_write_failed",
+                reason_code="rar_named_cbz" if is_rar_named_cbz(filename) else "metadata_write_failed",
             )
         except Exception as e:
             logger.fdebug("[ACTIVITY] tag.failed emit skipped: %s" % e)
@@ -390,6 +391,9 @@ def _do_manual_metatag(issueid, comicid=None, group=False):
         except Exception as e:
             logger.fdebug("[ACTIVITY] tag.failed emit skipped: %s" % e)
         return False
+    elif metaresponse == filename:
+        # Every selected tag is already in the file, so there is no copy to publish.
+        fail = False
     else:
         dst_filename = os.path.basename(metaresponse)
         converted = os.path.basename(filename).lower() != dst_filename.lower()
@@ -478,7 +482,8 @@ def _remove_empty_cache_dir(module, cache_dir):
 def _tag_each_issue(comicinfo, issueinfo):
     """Tag every issue in a bulk or group run; one that fails does not stop the rest."""
     failed = 0
-    for ginfo in issueinfo:
+    started = time.monotonic()
+    for position, ginfo in enumerate(issueinfo, start=1):
         try:
             if not _do_manual_metatag(ginfo["IssueID"], group=True):
                 failed += 1
@@ -488,6 +493,14 @@ def _tag_each_issue(comicinfo, issueinfo):
                 "[SERIES-METATAGGER][%s (%s)] Issue %s could not be tagged, continuing with the rest: %s"
                 % (comicinfo["ComicName"], comicinfo["ComicYear"], ginfo["IssueID"], e)
             )
+        left = len(issueinfo) - position
+        if left and cv.limit_reached_since(started):
+            failed += left
+            logger.warn(
+                "[SERIES-METATAGGER][%s (%s)] ComicVine's request limit is reached, so %s more issues were not tried. "
+                "Tag them again later." % (comicinfo["ComicName"], comicinfo["ComicYear"], left)
+            )
+            break
     if failed:
         logger.warn(
             "[SERIES-METATAGGER][%s (%s)] %s of %s issues could not be tagged."

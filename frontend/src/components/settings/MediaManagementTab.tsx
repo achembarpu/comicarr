@@ -107,7 +107,7 @@ export function MediaManagementTab({
           type="checkbox"
           checked={formData.rename_files ?? false}
           onChange={(v) => onChange("rename_files", v)}
-          helpText={t`Name downloaded issues of comic series in your library with the File Format pattern. When off, File Format is not used for them.`}
+          helpText={t`Name downloaded issues of comic series in your library with the File Format pattern. When off, File Format is not used for them. When on, downloaded manga is named like Example v05 or Example c012 if its file name is clear and no other file has that name.`}
         />
         <SettingField
           label={t`File Format`}
@@ -223,7 +223,7 @@ export function MediaManagementTab({
           min={CONFIG_MINIMUMS.search_interval}
           value={formData.search_interval}
           onChange={(v) => onChange("search_interval", v)}
-          helpText={`${t`How often to search for wanted issues (default: 360 min)`} ${minimumHint("search_interval")}`}
+          helpText={`${t`How often to search for wanted issues (default: 1440 min)`} ${minimumHint("search_interval")}`}
           error={errors?.search_interval}
         />
         <SettingField

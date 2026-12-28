@@ -370,6 +370,10 @@ msgstr "{action}…"
 msgid "{activeSeries, plural, one {# series} other {# series}}"
 msgstr "{activeSeries, plural, other {# 个系列}}"
 
+#: src/components/import/LibraryImportStatus.tsx
+msgid "{added, plural, one {# series added} other {# series added}}"
+msgstr "{added, plural, other {已添加 # 个系列}}"
+
 #: src/components/activity/timeline/sentences.ts
 msgid "{added, plural, one {Added {label} — # issue} other {Added {label} — # issues}}"
 msgstr "{added, plural, other {已添加 {label} — # 期}}"
@@ -653,6 +657,10 @@ msgstr "{estimated, plural, other {MangaDex 未列出 # 卷包含的话，因此
 #: src/components/activity/timeline/attentionStage.ts
 msgid "{failed, plural, one {“{verb}” did not work for # issue.} other {“{verb}” did not work for # issues.}}"
 msgstr "{failed, plural, other {“{verb}”未能处理 # 期。}}"
+
+#: src/components/import/LibraryImportStatus.tsx
+msgid "{failed, plural, one {# series could not be added} other {# series could not be added}}"
+msgstr "{failed, plural, other {# 个系列无法添加}}"
 
 #: src/components/activity/health/HealthView.tsx
 msgid "{failing} of {length} failing"
@@ -1030,12 +1038,9 @@ msgid "{resultCount, plural, one {# result for \"{urlQuery}\"} other {# results 
 msgstr "{resultCount, plural, other {“{urlQuery}”的 # 个结果}}"
 
 #: src/components/series/SeriesFilters.tsx
+#: src/pages/SearchPage.tsx
 msgid "{resultCount, plural, one {# result} other {# results}}"
 msgstr "{resultCount, plural, other {# 个结果}}"
-
-#: src/pages/SearchPage.tsx
-msgid "{resultCount} results"
-msgstr "{resultCount} 个结果"
 
 #: src/lib/healthBand.ts
 msgid "{routes} ready"
@@ -1102,6 +1107,10 @@ msgstr "第 {start}–{end} 个，共 {total} 个"
 msgid "{startIndex}–{endIndex} of {total}"
 msgstr "第 {startIndex}–{endIndex} 个，共 {total} 个"
 
+#: src/components/import/LibraryImportStatus.tsx
+msgid "{stopped, plural, one {# series stopped} other {# series stopped}}"
+msgstr "{stopped, plural, other {已停止 # 个系列}}"
+
 #: src/components/storyarcs/ArcHeader.tsx
 msgid "{StoryArc} has been removed."
 msgstr "{StoryArc} 已移除。"
@@ -1156,6 +1165,10 @@ msgstr "{volumesOwned} / {volumesTotal}"
 #: src/components/series/SeriesRowPopovers.tsx
 msgid "{volumesOwned} of {volumesTotal} volumes, {chapterFiles} chapter files"
 msgstr "{volumesTotal} 卷中已有 {volumesOwned} 卷，{chapterFiles} 个单话文件"
+
+#: src/components/import/LibraryImportStatus.tsx
+msgid "{waiting, plural, one {Importing in the background, # series left. You can leave this page.} other {Importing in the background, # series left. You can leave this page.}}"
+msgstr "{waiting, plural, other {正在后台导入，还剩 # 个系列。您可以离开此页面。}}"
 
 #: src/components/dashboard/LibraryHighlights.tsx
 #: src/pages/SeriesDetailPage.tsx
@@ -1422,7 +1435,7 @@ msgstr "添加 {title}"
 
 #: src/pages/SearchPage.tsx
 msgid "Add a Comic Vine API key in Settings → Sources and keys to search comics."
-msgstr ""
+msgstr "请在 设置 → 来源与密钥 中添加 Comic Vine API 密钥以搜索漫画。"
 
 #: src/components/storyarcs/ArcSearch.tsx
 msgid "Add a Comic Vine API key in Settings → Sources and keys to search story arcs."
@@ -1451,7 +1464,6 @@ msgid "Add a print copy of {label}"
 msgstr "添加 {label} 的纸质本"
 
 #: src/components/activity/timeline/TimelineView.tsx
-#: src/pages/SearchPage.tsx
 msgid "Add a series"
 msgstr "添加系列"
 
@@ -1462,10 +1474,6 @@ msgstr "添加系列并将各期标记为待获取 — 搜索、抓取和导入�
 #: src/components/layout/CommandPalette.tsx
 msgid "Add a series matching “{query}”"
 msgstr "添加与“{query}”匹配的系列"
-
-#: src/pages/SearchPage.tsx
-msgid "Add an ebook"
-msgstr ""
 
 #: src/components/onboarding/OnboardingDialog.tsx
 #: src/lib/searchBlockers.ts
@@ -1548,6 +1556,10 @@ msgstr "添加系列并将 #{issue} 标记为待获取"
 msgid "Add to a chosen folder"
 msgstr "添加到所选文件夹"
 
+#: src/pages/SearchPage.tsx
+msgid "Add to library"
+msgstr ""
+
 #: src/components/shelf/ShelfSheet.tsx
 msgid "Add to shelf"
 msgstr "加入书架"
@@ -1581,6 +1593,10 @@ msgstr "已添加故事线 {label}"
 #: src/components/import/MatchModal.tsx
 msgid "Added unmonitored. No downloads will start. Files stay pending until metadata and every issue are matched."
 msgstr "已添加但不监控。不会开始下载。在元数据和每一期都匹配之前，文件保持待处理。"
+
+#: src/pages/ActivityPage.tsx
+msgid "Adding"
+msgstr "添加中"
 
 #: src/components/releases/IndustryReleasesView.tsx
 msgid "Adding {COMIC}"
@@ -1720,6 +1736,10 @@ msgstr "所有行"
 msgid "All responding"
 msgstr "全部有响应"
 
+#: src/pages/SearchPage.tsx
+msgid "All results are read."
+msgstr "已读取全部结果。"
+
 #: src/pages/SeriesDetailPage.tsx
 msgid "Allow packs"
 msgstr "允许合集"
@@ -1812,6 +1832,7 @@ msgid "any age"
 msgstr "任意时间"
 
 #: src/components/ebooks/AddEbook.tsx
+#: src/pages/EbookDetailPage.tsx
 msgid "Any matching edition"
 msgstr ""
 
@@ -1976,6 +1997,10 @@ msgstr "询问你的书库，或拖入封面来识别"
 #: src/pages/DashboardPage.tsx
 msgid "Ask Comicarr"
 msgstr "询问 Comicarr"
+
+#: src/components/settings/SearchTab.tsx
+msgid "At 60, the first few hundred searches of each indexer are only 5 seconds apart; any other value is always kept."
+msgstr "设为 60 时，每个索引器最初的几百次搜索仅间隔 5 秒；其他任何值都会始终遵守。"
 
 #: src/pages/SettingsPage.tsx
 msgid "At least one content source (Comics or Manga) must be enabled"
@@ -2215,10 +2240,10 @@ msgstr "机器人令牌"
 msgid "Boxcar"
 msgstr "Boxcar"
 
+#: src/components/layout/MediaDetailHeader.tsx
 #: src/components/storyarcs/ArcHeader.tsx
 #: src/pages/IssueDetailPage.tsx
 #: src/pages/SearchPage.tsx
-#: src/pages/SeriesDetailPage.tsx
 msgid "Breadcrumb"
 msgstr "面包屑导航"
 
@@ -2700,9 +2725,17 @@ msgstr "漫画书库扫描失败。"
 msgid "Comic library scan started."
 msgstr "漫画书库扫描已开始。"
 
+#: src/pages/SearchPage.tsx
+msgid "Comic search needs a Comic Vine API key. <0>Add it in Sources and keys</0>"
+msgstr "漫画搜索需要 Comic Vine API 密钥。<0>在“来源和密钥”中添加</0>"
+
 #: src/components/settings/ApiTab.tsx
 msgid "Comic Vine"
 msgstr "Comic Vine"
+
+#: src/components/import/LibraryScanResults.tsx
+msgid "Comic Vine allows no more requests for now. Import the series that matched, then scan again in an hour."
+msgstr "Comic Vine 暂时不再接受请求。请先导入已匹配的系列，一小时后再重新扫描。"
 
 #: src/components/settings/ApiTab.tsx
 msgid "Comic Vine API Key"
@@ -2774,6 +2807,10 @@ msgstr "Comicarr 无法保存提供方。请重试。"
 msgid "Comicarr could not save this classification. Try again."
 msgstr "Comicarr 无法保存此分类。请重试。"
 
+#: src/components/activity/timeline/sentences.ts
+msgid "Comicarr couldn't copy the finished torrent, so it left its files alone"
+msgstr "Comicarr 无法复制已完成的种子，因此未改动其文件"
+
 #: src/components/activity/timeline/attentionStage.ts
 msgid "Comicarr couldn't finish this."
 msgstr "Comicarr 无法完成此操作。"
@@ -2829,6 +2866,10 @@ msgstr "Comicarr 在渲染此页面时遇到问题。重新加载即可重新开
 #: src/hooks/useInteractiveSearch.ts
 msgid "Comicarr returned the existing handoff outcome."
 msgstr "Comicarr 返回了现有的交接结果。"
+
+#: src/components/import/LibraryImportStatus.tsx
+msgid "Comicarr stopped several times while adding this series."
+msgstr "添加此系列时 Comicarr 多次停止运行。"
 
 #: src/pages/SeriesDetailPage.tsx
 msgid "Comicarr stops tracking it. Files on disk are untouched."
@@ -3156,6 +3197,10 @@ msgstr "复制结果"
 #: src/components/settings/ApiTab.tsx
 msgid "Copy to clipboard"
 msgstr "复制到剪贴板"
+
+#: src/components/import/LibraryImportStatus.tsx
+msgid "Could not change the import: {error}"
+msgstr "无法更改导入：{error}"
 
 #: src/components/settings/AboutTab.tsx
 msgid "Could not check for updates"
@@ -3636,6 +3681,10 @@ msgstr "下载客户端"
 msgid "Download directory"
 msgstr "下载目录"
 
+#: src/pages/EbookDetailPage.tsx
+msgid "Download EPUB"
+msgstr ""
+
 #: src/pages/ActivityPage.tsx
 msgid "Download events will appear here."
 msgstr "下载事件会显示在这里。"
@@ -3761,6 +3810,11 @@ msgstr "更早"
 msgid "Earlier files are still read from {folders}."
 msgstr "更早的文件仍从 {folders} 读取。"
 
+#: src/components/ui/KindBadge.tsx
+#: src/pages/EbookDetailPage.tsx
+msgid "Ebook"
+msgstr ""
+
 #: src/components/ebooks/EbookSettings.tsx
 msgid "Ebook library directory"
 msgstr ""
@@ -3769,12 +3823,20 @@ msgstr ""
 msgid "Ebook metadata saved"
 msgstr ""
 
+#: src/pages/EbookDetailPage.tsx
+msgid "Ebook not found"
+msgstr ""
+
 #: src/components/ebooks/BookManagement.tsx
 msgid "Ebook removed"
 msgstr ""
 
 #: src/components/ebooks/BookManagement.tsx
 msgid "Ebook requested"
+msgstr ""
+
+#: src/pages/EbookDetailPage.tsx
+msgid "Ebook sections"
 msgstr ""
 
 #: src/pages/EbooksPage.tsx
@@ -3832,6 +3894,10 @@ msgstr "编辑范围"
 #: src/components/series/MangaVolumes.tsx
 msgid "Edit the chapters in volume {number}"
 msgstr "编辑第 {number} 卷包含的话"
+
+#: src/pages/EbookDetailPage.tsx
+msgid "Edition"
+msgstr ""
 
 #: src/components/ebooks/AddEbook.tsx
 msgid "Edition for {title}"
@@ -4817,8 +4883,8 @@ msgid "How often to check RSS feeds (default: 20 min)"
 msgstr "检查 RSS 源的频率（默认：20 分钟）"
 
 #: src/components/settings/MediaManagementTab.tsx
-msgid "How often to search for wanted issues (default: 360 min)"
-msgstr "搜索待获取刊物的频率（默认：360 分钟）"
+msgid "How often to search for wanted issues (default: 1440 min)"
+msgstr "搜索待获取刊物的频率（默认：1440 分钟）"
 
 #: src/components/settings/MediaManagementTab.tsx
 msgid "How often to update series metadata from providers, in minutes (default: 1440 = 24 hours)"
@@ -4955,6 +5021,10 @@ msgstr "导入失败：{error}"
 msgid "Import file operation"
 msgstr "导入文件操作"
 
+#: src/components/import/LibraryImportStatus.tsx
+msgid "Import finished"
+msgstr "导入完成"
+
 #: src/components/settings/MediaManagementTab.tsx
 msgid "Import folder"
 msgstr "导入文件夹"
@@ -4996,17 +5066,9 @@ msgstr ""
 msgid "Imported"
 msgstr ""
 
-#: src/components/import/LibraryScanSection.tsx
-msgid "Imported {imported} {type} series. The library has been refreshed."
-msgstr "已导入 {imported} 个{type}系列。书库已刷新。"
-
-#: src/components/import/LibraryScanSection.tsx
-msgid "Imported {imported} comic series"
-msgstr "已导入 {imported} 个漫画系列"
-
-#: src/components/import/LibraryScanSection.tsx
-msgid "Imported {imported} manga series"
-msgstr "已导入 {imported} 个日漫系列"
+#: src/pages/EbookDetailPage.tsx
+msgid "Imported {acquired}"
+msgstr ""
 
 #: src/components/activity/timeline/sentences.ts
 msgid "Imported {label}"
@@ -5437,12 +5499,12 @@ msgstr "级别"
 #: src/components/activity/timeline/TimelineView.tsx
 #: src/components/layout/AppSidebar.tsx
 #: src/components/layout/CommandPalette.tsx
+#: src/components/layout/MediaDetailHeader.tsx
 #: src/components/layout/MobileTabBar.tsx
 #: src/components/series/SeriesTable.tsx
 #: src/pages/EbooksPage.tsx
 #: src/pages/IssueDetailPage.tsx
 #: src/pages/SearchPage.tsx
-#: src/pages/SeriesDetailPage.tsx
 #: src/pages/SeriesListPage.tsx
 #: src/pages/SettingsPage.tsx
 #: src/pages/ShelfPage.tsx
@@ -5555,10 +5617,6 @@ msgstr "正在加载对话"
 msgid "Loading ebook settings…"
 msgstr ""
 
-#: src/pages/EbookDetailPage.tsx
-msgid "Loading ebook…"
-msgstr ""
-
 #: src/components/ebooks/AddEbook.tsx
 msgid "Loading editions…"
 msgstr ""
@@ -5627,6 +5685,10 @@ msgstr "加载中…"
 #: src/lib/healthRows.ts
 msgid "local"
 msgstr "本地"
+
+#: src/pages/EbookDetailPage.tsx
+msgid "Local ebook"
+msgstr ""
 
 #: src/components/settings/DownloadClientsTab.tsx
 msgid "local folder"
@@ -5718,6 +5780,10 @@ msgstr "维护"
 #: src/components/settings/ApiTab.tsx
 msgid "MAL Client ID"
 msgstr "MAL 客户端 ID"
+
+#: src/pages/EbookDetailPage.tsx
+msgid "Manage ebook"
+msgstr ""
 
 #: src/components/data-table/cells/CoverCell.tsx
 #: src/components/queue/WantedBySeries.tsx
@@ -5980,6 +6046,10 @@ msgstr "发送聊天消息"
 msgid "Metadata"
 msgstr "元数据"
 
+#: src/pages/EbookDetailPage.tsx
+msgid "Metadata and cover"
+msgstr ""
+
 #: src/components/series/SeriesContentKind.tsx
 msgid "Metadata still comes from {provider}."
 msgstr "元数据仍来自 {provider}。"
@@ -6119,6 +6189,10 @@ msgstr "更多"
 msgid "More actions for {headline}"
 msgstr "{headline} 的更多操作"
 
+#: src/pages/EbookDetailPage.tsx
+msgid "More ebook actions"
+msgstr ""
+
 #: src/components/series/IssueStory.tsx
 msgid "More options in Needs you"
 msgstr "“需要你处理”中的更多选项"
@@ -6219,8 +6293,8 @@ msgid "Name (Z-A)"
 msgstr "名称（Z-A）"
 
 #: src/components/settings/MediaManagementTab.tsx
-msgid "Name downloaded issues of comic series in your library with the File Format pattern. When off, File Format is not used for them."
-msgstr "使用文件格式模式命名书库中漫画系列的已下载期号。关闭时，不对这些文件使用文件格式。"
+msgid "Name downloaded issues of comic series in your library with the File Format pattern. When off, File Format is not used for them. When on, downloaded manga is named like Example v05 or Example c012 if its file name is clear and no other file has that name."
+msgstr "使用文件格式模式命名书库中漫画系列的已下载期号。关闭时，不对这些文件使用文件格式。开启时，如果文件名含义明确，且没有其他文件使用该名称，已下载的日漫会命名为 Example v05 或 Example c012 这样的形式。"
 
 #: src/pages/ImportPage.tsx
 msgid "Needs a pick"
@@ -6719,6 +6793,10 @@ msgstr "常规活动、警告、错误"
 msgid "Not a match"
 msgstr "不匹配"
 
+#: src/components/import/LibraryScanResults.tsx
+msgid "Not checked"
+msgstr "未检查"
+
 #: src/components/settings/DownloadClientsTab.tsx
 #: src/lib/healthRows.ts
 #: src/lib/updateStatus.ts
@@ -6843,6 +6921,10 @@ msgstr "还没有发生任何事"
 #: src/components/ui/EmptyState.tsx
 msgid "Nothing here yet"
 msgstr "这里还没有内容"
+
+#: src/pages/SeriesDetailPage.tsx
+msgid "Nothing here yet. If the list does not fill in within a few minutes, refresh the series."
+msgstr "这里还没有内容。如果列表几分钟内仍未填充，请刷新该系列。"
 
 #: src/components/settings/LogsTab.tsx
 msgid "Nothing in {fileName} yet."
@@ -7222,6 +7304,10 @@ msgstr "暂停"
 msgid "Pause between provider searches during a backlog run. Default 60."
 msgstr "补搜期间每次向提供方搜索之间的暂停时间。默认 60。"
 
+#: src/pages/EbookDetailPage.tsx
+msgid "Pause monitoring"
+msgstr ""
+
 #: src/lib/healthRows.ts
 msgid "paused"
 msgstr "已暂停"
@@ -7538,6 +7624,14 @@ msgstr "队列交接重试已完成"
 msgid "Queued"
 msgstr "已加入队列"
 
+#: src/components/import/LibraryScanSection.tsx
+msgid "Queued {queued} comic series to import"
+msgstr "已将 {queued} 个漫画系列加入导入队列"
+
+#: src/components/import/LibraryScanSection.tsx
+msgid "Queued {queued} manga series to import"
+msgstr "已将 {queued} 个日漫系列加入导入队列"
+
 #: src/pages/ActivityPage.tsx
 msgid "Queued and downloading direct downloads will appear here; failures stay visible for review."
 msgstr "排队中和下载中的直接下载会显示在这里；失败的会保留以便审核。"
@@ -7657,6 +7751,7 @@ msgstr ""
 #: src/components/storyarcs/ArcHeader.tsx
 #: src/pages/ActivityPage.tsx
 #: src/pages/DiscoverPage.tsx
+#: src/pages/EbookDetailPage.tsx
 #: src/pages/SeriesDetailPage.tsx
 #: src/pages/WantedPage.tsx
 msgid "Refresh"
@@ -8069,6 +8164,10 @@ msgstr "恢复"
 msgid "Resume automatic acquisition"
 msgstr "恢复自动获取"
 
+#: src/pages/EbookDetailPage.tsx
+msgid "Resume monitoring"
+msgstr ""
+
 #: src/components/settings/AcquisitionHealthTab.tsx
 msgid "Resume reason"
 msgstr "恢复原因"
@@ -8093,6 +8192,10 @@ msgstr "重试 {label}"
 #: src/pages/ReleasesPage.tsx
 msgid "Retry after fixing the pull source connection."
 msgstr "修复拉取来源的连接后重试。"
+
+#: src/components/import/LibraryImportStatus.tsx
+msgid "Retry failed"
+msgstr "重试失败的系列"
 
 #: src/components/releases/MyReleasesView.tsx
 msgid "Retry failed: {error}"
@@ -8585,8 +8688,8 @@ msgid "Search comics"
 msgstr "搜索漫画"
 
 #: src/pages/SearchPage.tsx
-msgid "Search comics by title, or paste a ComicVine or MangaDex link"
-msgstr "按标题搜索漫画，或粘贴 ComicVine 或 MangaDex 链接"
+msgid "Search comics by title or ComicVine link"
+msgstr ""
 
 #: src/pages/SeriesDetailPage.tsx
 msgid "Search configuration needs attention"
@@ -8697,8 +8800,8 @@ msgid "Search manga"
 msgstr "搜索日漫"
 
 #: src/pages/SearchPage.tsx
-msgid "Search manga by title, or paste a ComicVine or MangaDex link"
-msgstr "按标题搜索日漫，或粘贴 ComicVine 或 MangaDex 链接"
+msgid "Search manga by title or MangaDex link"
+msgstr ""
 
 #: src/pages/SeriesDetailPage.tsx
 msgid "Search missing issues"
@@ -8849,8 +8952,8 @@ msgid "Search your shelf"
 msgstr "搜索你的书架"
 
 #: src/pages/SearchPage.tsx
-msgid "Searched ComicVine and Metron"
-msgstr "已搜索 ComicVine 和 Metron"
+msgid "Searched ComicVine"
+msgstr "已搜索 ComicVine"
 
 #: src/components/activity/timeline/sentences.ts
 msgid "Searched for {label}"
@@ -8863,6 +8966,14 @@ msgstr ""
 #: src/pages/SearchPage.tsx
 msgid "Searched MangaDex"
 msgstr "已搜索 MangaDex"
+
+#: src/pages/SearchPage.tsx
+msgid "Searched Metron"
+msgstr "已搜索 Metron"
+
+#: src/pages/SearchPage.tsx
+msgid "Searched MyAnimeList"
+msgstr "已搜索 MyAnimeList"
 
 #: src/pages/SearchPage.tsx
 msgid "Searched Open Library"
@@ -8930,6 +9041,10 @@ msgstr "查看全部"
 #: src/components/activity/timeline/AttentionBand.tsx
 msgid "See all {total} →"
 msgstr "查看全部 {total} 项 →"
+
+#: src/components/import/LibraryImportStatus.tsx
+msgid "See each series in Activity"
+msgstr "在活动中查看每个系列"
 
 #: src/lib/updateGuidance.ts
 msgid "See the Release page for that version’s notes and packaging."
@@ -9186,6 +9301,7 @@ msgstr "已设置。正在等待首次连接检查，几分钟内就会运行。
 #: src/components/activity/health/HealthView.tsx
 #: src/components/layout/AppSidebar.tsx
 #: src/components/layout/CommandPalette.tsx
+#: src/pages/EbookDetailPage.tsx
 #: src/pages/SeriesDetailPage.tsx
 #: src/pages/SettingsPage.tsx
 msgid "Settings"
@@ -9274,6 +9390,10 @@ msgstr "显示完整信息"
 #: src/components/releases/IndustryReleasesView.tsx
 msgid "Show the whole week"
 msgstr "显示整周"
+
+#: src/pages/SearchPage.tsx
+msgid "Show them in order"
+msgstr "按顺序显示"
 
 #: src/components/settings/InterfaceTab.tsx
 msgid "Show your library's covers behind the sign-in form. Anyone who can reach the sign-in page sees them. Series rated adult are always left out; unrated series can appear."
@@ -9418,6 +9538,14 @@ msgstr "排序结果"
 msgid "sort: <0>{sortLabel}</0>"
 msgstr "排序：<0>{sortLabel}</0>"
 
+#: src/pages/SearchPage.tsx
+msgid "Sorted among the {read} of {total} results read so far."
+msgstr "目前仅在已读取的 {read} 条结果中排序，共 {total} 条。"
+
+#: src/pages/SearchPage.tsx
+msgid "Sorted among the {read} of {total} results that were read. {reason}"
+msgstr "仅在已读取的 {read} 条结果中排序，共 {total} 条。{reason}"
+
 #: src/components/ai-elements/attachments.tsx
 msgid "Source"
 msgstr "来源"
@@ -9491,6 +9619,10 @@ msgstr "停止"
 #: src/pages/ActivityPage.tsx
 msgid "Stop {label}"
 msgstr "停止 {label}"
+
+#: src/components/import/LibraryImportStatus.tsx
+msgid "Stop import"
+msgstr "停止导入"
 
 #: src/components/ai/ChatComposer.tsx
 msgid "Stop response"
@@ -9699,6 +9831,10 @@ msgstr "此索引器 RSS URL 中的 <0>i=</0> 参数。除非你的索引器另�
 msgid "The action could not be applied."
 msgstr "无法应用此操作。"
 
+#: src/components/import/LibraryImportStatus.tsx
+msgid "The add did not finish. See the server log for details."
+msgstr "添加未完成。详情请查看服务器日志。"
+
 #: src/components/settings/ProwlarrSettings.tsx
 msgid "The address Comicarr can reach, including the port and any URL base."
 msgstr "Comicarr 能访问的地址，包括端口和 URL 基础路径（如有）。"
@@ -9831,6 +9967,10 @@ msgstr "下载器拒绝了提交"
 msgid "the file carries no usable metadata"
 msgstr "文件没有可用的元数据"
 
+#: src/components/activity/timeline/sentences.ts
+msgid "the file is a RAR archive named .cbz — rename it to .cbr to tag it"
+msgstr "该文件是扩展名为 .cbz 的 RAR 压缩包 — 请将其重命名为 .cbr 后再添加标签"
+
 #: src/lib/importPick.ts
 msgid "The files name {years}, but {series} started in {year}. Files often carry the issue's cover year, so check it's the right volume."
 msgstr "文件显示为 {years}，但 {series} 始于 {year}。文件通常带有该期的封面年份，请确认是正确的卷。"
@@ -9866,6 +10006,10 @@ msgstr "上次搜索没有找到这一期的任何内容。"
 #: src/components/activity/timeline/sentences.ts
 msgid "the metadata couldn't be written to the file"
 msgstr "无法将元数据写入文件"
+
+#: src/components/import/LibraryImportStatus.tsx
+msgid "The metadata provider did not return this series."
+msgstr "元数据提供方未返回此系列。"
 
 #: src/components/queue/WantedPacingBanner.tsx
 msgid "The next round starts when the feeds bring something new. {fresh}"
@@ -10003,6 +10147,10 @@ msgstr "这也会移除其中的图片。"
 #: src/components/storyarcs/ArcMissingSeries.tsx
 msgid "This arc reads through series you don't track yet. Add them and Comicarr marks just the issues the arc needs as Wanted."
 msgstr "此故事线涉及你尚未跟踪的系列。添加它们后，Comicarr 只会将故事线需要的期刊标记为待获取。"
+
+#: src/pages/EbookDetailPage.tsx
+msgid "This book is no longer in the library."
+msgstr ""
 
 #: src/components/releases/MyReleasesView.tsx
 #: src/pages/WantedPage.tsx
@@ -10368,6 +10516,10 @@ msgstr "无法加载下载历史"
 msgid "Unable to load download queue"
 msgstr "无法加载下载队列"
 
+#: src/pages/EbookDetailPage.tsx
+msgid "Unable to load ebook"
+msgstr ""
+
 #: src/pages/ActivityPage.tsx
 msgid "Unable to load in-flight work"
 msgstr "无法加载进行中的工作"
@@ -10570,6 +10722,10 @@ msgstr "更新检查"
 #: src/components/ai/ChatActionCard.tsx
 msgid "Update failed"
 msgstr "更新失败"
+
+#: src/pages/SearchPage.tsx
+msgid "Update list"
+msgstr "更新列表"
 
 #: src/lib/updateStatus.ts
 msgid "Update status is unavailable"
@@ -10793,6 +10949,10 @@ msgstr "在书库中查看"
 msgid "View on {site}"
 msgstr "在 {site} 上查看"
 
+#: src/pages/EbookDetailPage.tsx
+msgid "View on Open Library"
+msgstr ""
+
 #: src/components/layout/PageHeader.tsx
 msgid "View toggles"
 msgstr "视图切换"
@@ -10862,9 +11022,17 @@ msgstr "待获取{COMIC} {label}"
 msgid "Want {rowLabel}"
 msgstr "待获取 {rowLabel}"
 
+#: src/components/series/MangaVolumes.tsx
+msgid "Want again"
+msgstr "重新获取"
+
 #: src/components/storyarcs/ArcHeader.tsx
 msgid "Want all"
 msgstr "全部待获取"
+
+#: src/components/series/MangaVolumes.tsx
+msgid "Want volume {number} again"
+msgstr "重新获取第 {number} 卷"
 
 #: src/lib/releaseState.ts
 msgid "wanted"

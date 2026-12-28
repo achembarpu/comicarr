@@ -224,6 +224,29 @@ def test_torrent_in_progress_is_still():
         assert recovery_classify.classify(row) == recovery_classify.STILL
 
 
+@pytest.mark.parametrize("route", ["qbittorrent", "transmission", "utorrent", "deluge", "rtorrent"])
+def test_accepted_torrent_is_probed_on_every_client(route, monkeypatch):
+    """A row as the handoff records it for each torrent client is probed and
+    goes back on the torrent monitor's queue."""
+    import queue as queue_module
+
+    from comicarr.app.downloads import handoff, recovery
+
+    snatched_queue = queue_module.Queue()
+    monkeypatch.setattr(runtime.current(), "snatched_queue", snatched_queue, raising=False)
+    key = "T3|tor"
+    handoff.reserve(key, route, issueid="T3", provider="tor")
+    handoff.record_acceptance(key, route, {"status": True, "hash": "B" * 40}, issueid="T3", provider="tor")
+    row = journal.read_one(key)
+
+    with patch("comicarr.app.search.service.torrentinfo", return_value={"snatch_status": "IN PROGRESS"}) as probe:
+        assert recovery_classify.classify(row) == recovery_classify.STILL
+        assert recovery._resolve_row(row) == "still-reenqueued"
+
+    assert probe.call_args.kwargs["torrent_hash"] == "B" * 40
+    assert snatched_queue.get_nowait()["hash"] == "B" * 40
+
+
 # ---------------------------------------------------------------------------
 # Edge: DDL status=Downloading with dead source link -> GONE
 # ---------------------------------------------------------------------------
@@ -1055,3 +1078,17 @@ def test_unhandled_repairing_does_not_enqueue_pp(monkeypatch):
     assert action == "still-reenqueued"
     assert pp.empty()
     assert nzb.qsize() == 1
+
+
+def test_ddl_queued_is_still():
+    with get_engine().begin() as conn:
+        conn.execute(ddl_info.insert().values(ID="ddl-q", issueid="Q1", status="Queued"))
+    row = _insert_journal(
+        "Q1|DDL|q",
+        journal.SNATCHED,
+        issueid="Q1",
+        provider="DDL",
+        downloader_type="ddl",
+        payload={"ddl": True, "download_info": {"provider": "DDL", "id": "ddl-q"}},
+    )
+    assert recovery_classify.classify(row) == recovery_classify.STILL

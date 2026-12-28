@@ -410,7 +410,7 @@ def rssdbupdate(feeddata, i, type):
                     seriesname = seriesname[: ck1 - 1].strip()
 
         newVal["ComicName"] = seriesname
-        newVal["Issue_Number"] = issuenumber
+        newVal["Issue_Number"] = _issue_key(issuenumber)
 
         db.upsert("rssdb", newVal, ctrlVal)
 
@@ -513,6 +513,47 @@ def ddl_dbsearch(seriesname, issue, comicid=None, nzbprov=None, oneoff=False):
     return ddlinfo
 
 
+# One temporary table per database connection, one definition for the process:
+# SQLAlchemy caches compiled statements by table object, so a definition made
+# for each pass stays in that cache.
+_WANTED_TABLE = Table(
+    "VariableTable",
+    MetaData(),
+    Column("ComicName", Text),
+    Column("SQLquery_name", Text),
+    Column("Issue_Number", Text),
+    Column("IssueKey", Text),
+    Column("ComicYear", Text),
+    Column("SeriesYear", Text),
+    Column("Publisher", Text),
+    Column("IssueDate", Text),
+    Column("StoreDate", Text),
+    Column("IssueID", Text, unique=True, nullable=False),
+    Column("AlternateSearch", Text),
+    Column("UseFuzzy", Text),
+    Column("ComicVersion", Text),
+    Column("SARC", Text),
+    Column("IssueArcID", Text),
+    Column("searchmode", Text),
+    Column("RSS", Text),
+    Column("ComicID", Text),
+    Column("ComicName_Filesafe", Text),
+    Column("AllowPacks", Text),
+    Column("OneOff", Integer),
+    Column("DigitalDate", Text),
+    Column("BookType", Text),
+    Column("Ignore_Booktype", Text),
+    prefixes=["TEMPORARY"],
+)
+# IssueKey is worked out here; every other column is a field of the wanted tuple.
+_WANTED_FIELDS = len(_WANTED_TABLE.c) - 1
+
+
+def _issue_key(number):
+    """An issue number without leading zeros, so "001" and "1" compare equal as text."""
+    return re.sub(r"^0+(?=\d)", "", number) if isinstance(number, str) else number
+
+
 def nzbdbsearch(
     seriesname,
     issue,
@@ -546,35 +587,7 @@ def nzbdbsearch(
         if not rsslist:
             return {"entries": []}
 
-        _tmp_metadata = MetaData()
-        variable_table = Table(
-            "VariableTable",
-            _tmp_metadata,
-            Column("ComicName", Text),
-            Column("SQLquery_name", Text),
-            Column("Issue_Number", Text),
-            Column("ComicYear", Text),
-            Column("SeriesYear", Text),
-            Column("Publisher", Text),
-            Column("IssueDate", Text),
-            Column("StoreDate", Text),
-            Column("IssueID", Text, unique=True, nullable=False),
-            Column("AlternateSearch", Text),
-            Column("UseFuzzy", Text),
-            Column("ComicVersion", Text),
-            Column("SARC", Text),
-            Column("IssueArcID", Text),
-            Column("searchmode", Text),
-            Column("RSS", Text),
-            Column("ComicID", Text),
-            Column("ComicName_Filesafe", Text),
-            Column("AllowPacks", Text),
-            Column("OneOff", Integer),
-            Column("DigitalDate", Text),
-            Column("BookType", Text),
-            Column("Ignore_Booktype", Text),
-            prefixes=["TEMPORARY"],
-        )
+        variable_table = _WANTED_TABLE
 
         with db.get_engine().connect() as conn:
             try:
@@ -596,13 +609,14 @@ def nzbdbsearch(
                 for row_tuple in rsslist:
                     # Bound executemany even on uncapped scans. Flush before a short tuple
                     # so the error path can still match the preceding valid candidates.
-                    if batch and (len(batch) == 250 or len(row_tuple) < len(variable_table.c)):
+                    if batch and (len(batch) == 250 or len(row_tuple) < _WANTED_FIELDS):
                         conn.execute(stage, batch)
                         batch = []
                     row_dict = {
                         "ComicName": row_tuple[0],
                         "SQLquery_name": row_tuple[1],
                         "Issue_Number": row_tuple[2],
+                        "IssueKey": _issue_key(row_tuple[2]),
                         "ComicYear": row_tuple[3],
                         "SeriesYear": row_tuple[4],
                         "Publisher": row_tuple[5],
@@ -663,7 +677,7 @@ def nzbdbsearch(
                 .where(
                     r.c.ComicName.ilike(like_pattern),
                     v.c.SQLquery_name.isnot(None),
-                    v.c.Issue_Number == r.c.Issue_Number,
+                    v.c.IssueKey == r.c.Issue_Number,
                 )
                 .distinct()
             )
@@ -694,12 +708,14 @@ def nzbdbsearch(
                 if formatrem_seriesname.lower() in formatrem_nzbsplit.lower():
                     issues = None
                     pack = False
+                    pack_fields = {}
                     if nzb["Site"] == "DDL(GetComics)":
                         ddl_check = ddlrss_pack_detect(nzbTITLE, nzb["Link"])
                         if ddl_check is not None:
                             nzbTITLE = ddl_check["title"]
                             issues = ddl_check["issues"]
                             pack = ddl_check["pack"]
+                            pack_fields = {key: ddl_check[key] for key in ("series", "filename", "gc_booktype", "year")}
 
                     nzbtheinfo.append(
                         {
@@ -710,6 +726,7 @@ def nzbdbsearch(
                             "length": nzb["Size"],
                             "issues": issues,
                             "pack": pack,
+                            **pack_fields,
                             "info": {
                                 "ComicName": nzb["ComicName"],
                                 "Issue_Number": nzb["Issue_Number"],
@@ -1083,6 +1100,7 @@ if __name__ == "__main__":
 
 
 def ddlrss_pack_detect(title, link):
+    full_title = title
     issues = None
     pack = False
     issfind_st = title.find("#")
@@ -1143,7 +1161,19 @@ def ddlrss_pack_detect(title, link):
             if title.endswith("#"):
                 title = title[:-1].strip()
 
-        return {"title": title, "issues": issues, "pack": pack, "link": link}
+        # The evaluator reads a pack from these fields, as the site search
+        # fills them, and never from its title.
+        years = re.search(r"\((\d{4}(?:\s*-\s*\d{4})?)\)", full_title)
+        return {
+            "title": title,
+            "issues": issues,
+            "pack": pack,
+            "link": link,
+            "series": re.sub(r"\s+", " ", re.sub(r"\(.*?\)|\[.*?\]|#", "", title)).strip(),
+            "filename": full_title,
+            "gc_booktype": "issue",
+            "year": years.group(1) if years else None,
+        }
     else:
         return
 

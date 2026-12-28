@@ -523,6 +523,8 @@ export interface MangaVolume {
   rangeSource: MangaRangeSource;
   owned: boolean;
   inFlight: boolean;
+  /** Stop wanting was chosen: no search looks for it. */
+  ignored?: boolean;
   location: string | null;
 }
 
@@ -757,6 +759,8 @@ export interface ScanResult {
   existing_comic_id?: string;
   match?: ScanResultMatch | null;
   error?: string;
+  /** Set when the UI words the error itself. */
+  error_code?: "comicvine_refused";
 }
 
 export interface ScanProgress {

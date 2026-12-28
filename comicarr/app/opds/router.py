@@ -13,6 +13,7 @@ OPDS domain router -- Atom XML catalog feeds for OPDS-compatible readers.
 """
 
 import glob
+import io
 import os
 from decimal import Decimal, InvalidOperation
 from urllib.parse import quote, urlencode
@@ -21,19 +22,19 @@ from xml.sax.saxutils import escape, quoteattr
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from sqlalchemy import func, select
-from starlette.responses import FileResponse
 
 from comicarr.app.common import dates as common_dates
 from comicarr.app.common.library_roots import is_servable_library_file
 from comicarr.app.core import db, logger, runtime
 from comicarr.app.core.context import AppContext, get_context
+from comicarr.app.core.file_response import ComicFileResponse
 from comicarr.app.core.security import require_opds_auth
 from comicarr.app.core.tables import annuals, comics, issues, manga_volumes, readlist, snatched, storyarcs
 from comicarr.app.ebooks import epub
 from comicarr.app.ebooks import service as ebook_service
 from comicarr.app.imports.scanutil import COMIC_EXTENSIONS
 from comicarr.app.manga.volumes import COVERING
-from comicarr.app.metadata import service as metadata_service
+from comicarr.app.opds import solid_pages
 from comicarr.app.opds.service import comic_pages, mark_issue_read, open_archive, page_count, scale_image
 from comicarr.app.series import service as series_service
 from comicarr.app.storyarcs import service as storyarcs_service
@@ -85,8 +86,37 @@ def _page_links(segments, index, page_size, total):
     return links
 
 
+# About 4 MB of paths and counts, or more than 300 feed pages.
+_MAX_PAGE_COUNTS = 10_000
+
+
 def _pse_count(fileloc):
     """Page count for the OPDS-PSE stream link; 0 when the archive can't be read.
+
+    Counting reads the start of a CBZ's index, but one place per page in a CBR,
+    which has no index: about 1,000 for a feed of 30. So a count is kept until
+    the file's size or times change. A failure is not: the disk can recover.
+    """
+    counts = runtime.current().opds_page_counts
+    # Taken before the read, so a file replaced during it is counted again.
+    try:
+        info = os.stat(fileloc)
+    except OSError:
+        return 0
+    identity = info.st_size, info.st_mtime_ns, info.st_ctime_ns
+    known = counts.get(fileloc)
+    if known and known[0] == identity:
+        return known[1]
+    count = _read_page_count(fileloc)
+    if count:
+        if len(counts) >= _MAX_PAGE_COUNTS:
+            counts.clear()
+        counts[fileloc] = identity, count
+    return count
+
+
+def _read_page_count(fileloc):
+    """Open an archive and count its pages; 0 when it can't be read.
 
     One missing or corrupt file must not take down the whole feed it is listed in.
     """
@@ -630,14 +660,6 @@ def opds_comic(
                 logger.debug("Missing File: %s" % fileloc)
                 continue
 
-            metainfo = None
-            if runtime.current().config.OPDS_METAINFO:
-                issuedetails = metadata_service.IssueDetails(fileloc).get("metadata", None)
-                if issuedetails is not None:
-                    metainfo = issuedetails.get("metadata", None)
-            if not metainfo:
-                metainfo = [{"writer": None, "summary": ""}]
-
             pse_count = _pse_count(fileloc)
 
             href, stream = _issue_links(issue["IssueID"], issue["Location"])
@@ -647,13 +669,11 @@ def opds_comic(
                     "id": "comic:%s (%s) [%s] - %s"
                     % (issue["ComicName"], comic["ComicYear"], comic["ComicID"], issue["Issue_Number"]),
                     "updated": updated,
-                    "content": "%s" % metainfo[0]["summary"],
                     "href": href,
                     "stream": stream,
                     "pse_count": pse_count,
                     "kind": "acquisition",
                     "rel": "file",
-                    "author": metainfo[0]["writer"],
                     "image": image,
                     "thumbnail": thumbnail,
                 }
@@ -782,15 +802,6 @@ def opds_recent(
                     logger.debug("Missing File: %s" % fileloc)
                     continue
 
-                metainfo = None
-                if runtime.current().config.OPDS_METAINFO:
-                    issuedetails = metadata_service.IssueDetails(fileloc).get("metadata", None)
-                    if issuedetails is not None:
-                        metainfo = issuedetails.get("metadata", None)
-                if not metainfo:
-                    metainfo = {}
-                    metainfo[0] = {"writer": None, "summary": ""}
-
                 pse_count = _pse_count(fileloc)
 
                 href, stream = _issue_links(issuebook["IssueID"], location)
@@ -800,13 +811,11 @@ def opds_recent(
                         "id": "comic:%s (%s) - %s"
                         % (issuebook["ComicName"], comic["ComicYear"], issuebook["Issue_Number"]),
                         "updated": updated,
-                        "content": "%s" % metainfo[0]["summary"],
                         "href": href,
                         "stream": stream,
                         "pse_count": pse_count,
                         "kind": "acquisition",
                         "rel": "file",
-                        "author": metainfo[0]["writer"],
                         "image": image,
                         "thumbnail": thumbnail,
                     }
@@ -841,7 +850,7 @@ def opds_issue(
 
     mark_issue_read(resolved_issue_id, filename)
 
-    return FileResponse(
+    return ComicFileResponse(
         path=file_path,
         filename=filename,
         media_type="application/octet-stream",
@@ -859,7 +868,7 @@ def opds_volume(volume_id: str):
     path = _volume_file(volume["ComicLocation"], volume["Location"]) if volume else None
     if path is None:
         raise HTTPException(404, "Manga volume unavailable.")
-    return FileResponse(path, filename=os.path.basename(path), media_type=_volume_media_type(path))
+    return ComicFileResponse(path, filename=os.path.basename(path), media_type=_volume_media_type(path))
 
 
 @router.get("/stream/{issue_id}", dependencies=[Depends(require_opds_auth)])
@@ -897,7 +906,8 @@ def opds_stream(
         return _error_xml("Page out of range")
 
     page_name = page_names[page]
-    with cb.open(page_name) as ifile:
+    kept = solid_pages.read_page(cb, file_path, page_name)
+    with cb.open(page_name) if kept is None else io.BytesIO(kept) as ifile:
         if width is not None:
             from PIL import Image
 
@@ -1092,13 +1102,6 @@ def opds_storyarc(
         if index <= len(newarclist):
             subset = newarclist[index : (index + page_size)]
             for issue in subset:
-                metainfo = None
-                if runtime.current().config.OPDS_METAINFO:
-                    issuedetails = metadata_service.IssueDetails(issue["fileloc"]).get("metadata", None)
-                    if issuedetails is not None:
-                        metainfo = issuedetails.get("metadata", None)
-                if not metainfo:
-                    metainfo = [{"writer": None, "summary": ""}]
                 fileloc = issue["fileloc"]
                 pse_count = _pse_count(fileloc)
                 href, stream = _issue_links(issue["IssueID"], issue["filename"])
@@ -1107,13 +1110,11 @@ def opds_storyarc(
                         "title": "%s - %s" % (issue["ReadingOrder"], issue["Title"]),
                         "id": "comic:%s" % issue["IssueID"],
                         "updated": issue["updated"],
-                        "content": "%s" % metainfo[0]["summary"],
                         "href": href,
                         "stream": stream,
                         "pse_count": pse_count,
                         "kind": "acquisition",
                         "rel": "file",
-                        "author": metainfo[0]["writer"],
                         "image": issue["image"],
                         "thumbnail": issue["thumbnail"],
                     }
@@ -1217,13 +1218,6 @@ def opds_readlist(
         if index <= len(readlist_items):
             subset = readlist_items[index : (index + page_size)]
             for issue in subset:
-                metainfo = None
-                if runtime.current().config.OPDS_METAINFO:
-                    issuedetails = metadata_service.IssueDetails(issue["fileloc"]).get("metadata", None)
-                    if issuedetails is not None:
-                        metainfo = issuedetails.get("metadata", None)
-                if not metainfo:
-                    metainfo = [{"writer": None, "summary": ""}]
                 fileloc = issue["fileloc"]
                 if not os.path.isfile(fileloc):
                     logger.debug("Missing File: %s" % fileloc)
@@ -1235,13 +1229,11 @@ def opds_readlist(
                         "title": issue["Title"],
                         "id": "comic:%s" % issue["IssueID"],
                         "updated": issue["updated"],
-                        "content": "%s" % metainfo[0]["summary"],
                         "href": href,
                         "stream": stream,
                         "pse_count": pse_count,
                         "kind": "acquisition",
                         "rel": "file",
-                        "author": metainfo[0]["writer"],
                         "image": issue["image"],
                         "thumbnail": issue["thumbnail"],
                     }
@@ -1333,7 +1325,7 @@ def opds_oneoff_file(
     if not is_servable_library_file(file_path, runtime.current().config):
         return Response(status_code=403)
 
-    return FileResponse(path=file_path, filename=listed, media_type="application/octet-stream")
+    return ComicFileResponse(path=file_path, filename=listed, media_type="application/octet-stream")
 
 
 def _resolve_issue_file(issue_id):
@@ -1468,4 +1460,4 @@ def opds_ebook_file(book_id: str):
     path = ebook_service.library_file(book) if book else None
     if path is None:
         raise HTTPException(404, "The EPUB is unavailable.")
-    return FileResponse(path, media_type=epub.MIME, filename=ebook_service.attachment_name(book))
+    return ComicFileResponse(path, media_type=epub.MIME, filename=ebook_service.attachment_name(book))
