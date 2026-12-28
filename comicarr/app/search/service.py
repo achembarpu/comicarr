@@ -811,10 +811,10 @@ def torrentinfo(issueid=None, torrent_hash=None, download=False, monitor=False):
                 if not torrent_status or not torrent_files:
                     return dict(torrent_info, snatch_status=snatch_status)
                 try:
-                    staged = torrent_monitor.stage_qbittorrent_download(snapshot)
+                    queue_folder = torrent_monitor.qbittorrent_queue_folder(snapshot)
                 except (OSError, PostProcessCommandError) as error:
                     return dict(torrent_info, snatch_status="STAGING ERROR", error=str(error))
-                return dict(torrent_info, snatch_status="MONITOR COMPLETE", copied_filepath=staged)
+                return dict(torrent_info, snatch_status="MONITOR COMPLETE", copied_filepath=queue_folder)
             if run_local_copy:
                 if snapshot.get("client") in torrent_monitor.PAUSABLE_ROUTES:
                     pauseit = torrent_monitor.pause(torrent_hash)

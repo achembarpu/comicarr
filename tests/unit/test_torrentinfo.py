@@ -19,6 +19,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from comicarr.app.core import runtime
+from comicarr.app.downloads.torrent import monitor
 from comicarr.app.search import service
 
 HASH40 = "a" * 40
@@ -354,16 +355,21 @@ def test_local_torrent_pp_stages_only_completed_qbittorrent_archives(monkeypatch
 
     with patch("comicarr.app.downloads.torrent.clients.qbittorrent.TorrentClient", return_value=fake_client):
         result = service.torrentinfo(torrent_hash=HASH40, download=True)
+        assert result["snatch_status"] == "MONITOR COMPLETE", result.get("error")
+        queue = Path(result["copied_filepath"])
+        assert queue.parent == tmp_path
+        assert not list(queue.iterdir())
+        assert not list(tmp_path.glob(".comicarr-torrent-*"))
+        with monitor.stage_qbittorrent_download(HASH40, queue) as folder:
+            staged = Path(folder)
+            assert {p.name: p.read_bytes() for p in staged.rglob("*.cbz")} == {
+                "Saga 001.cbz": b"first issue",
+                "Saga 002.cbz": b"second issue",
+            }
+        assert not staged.exists()
         fake_client.torrent_files.return_value[0]["name"] = "../Saga 001.cbz"
         rejected = service.torrentinfo(torrent_hash=HASH40, download=True)
 
-    assert result["snatch_status"] == "MONITOR COMPLETE", result.get("error")
-    staged = Path(result["copied_filepath"])
-    assert staged.parent == tmp_path
-    assert {p.name: p.read_bytes() for p in staged.rglob("*.cbz")} == {
-        "Saga 001.cbz": b"first issue",
-        "Saga 002.cbz": b"second issue",
-    }
     assert (pack / "Saga 001.cbz").read_bytes() == b"first issue"
     assert rejected["snatch_status"] == "STAGING ERROR"
     assert "copied_filepath" not in rejected
