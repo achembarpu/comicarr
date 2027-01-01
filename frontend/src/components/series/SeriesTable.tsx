@@ -221,14 +221,23 @@ export default function SeriesTable({
     });
     if (!confirmed) return;
     try {
-      await bulkDeleteMutation.mutateAsync(selectedSeriesIds);
-      addToast({
-        type: "success",
-        message: plural(selectedSeriesIds.length, {
-          one: "# series deleted",
-          other: "# series deleted",
-        }),
-      });
+      const result = await bulkDeleteMutation.mutateAsync(selectedSeriesIds);
+      const { deleted, total } = result;
+      if (deleted === 0) throw new Error("nothing was deleted");
+      addToast(
+        deleted < total
+          ? {
+              type: "info",
+              message: t`${ph({ deleted })} of ${ph({ total })} series deleted. Try again for the rest in a moment.`,
+            }
+          : {
+              type: "success",
+              message: plural(result.deleted, {
+                one: "# series deleted",
+                other: "# series deleted",
+              }),
+            },
+      );
       clearSelection();
     } catch {
       addToast({
@@ -408,7 +417,7 @@ export default function SeriesTable({
 
       {/* Bulk action bar */}
       {!isGridView && selectedSeriesIds.length > 0 && (
-        <div className="shrink-0 mx-8 mb-2 px-3 py-1.5 rounded-md border border-border-subtle bg-surface-1 flex items-center gap-3">
+        <div className="shrink-0 mx-8 mb-2 px-3 py-1.5 rounded-md border border-border-subtle bg-surface-1 flex flex-wrap items-center gap-3">
           <span className="text-xs font-medium">
             {plural(selectedSeriesIds.length, {
               one: "# selected",

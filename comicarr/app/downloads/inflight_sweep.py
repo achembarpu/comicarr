@@ -21,12 +21,17 @@ Two kinds of row used to wait for the next restart:
   the startup replay. Recovery flags it (``recovery_recheck``); this sweep
   probes it again with the replay's own rules, so a download that is still
   running goes back on its monitor queue and a finished one is imported.
+
+It also looks after the issues whose download failed (``next_release.follow_up``),
+and takes a download out of Needs you when its comic is in the library after all.
+Without a completed downloads folder nothing else does that before a restart.
 """
 
 import datetime
 
 from comicarr.app.core import logger, runtime
 from comicarr.app.downloads import journal
+from comicarr.app.library import presence
 
 INTERVAL_MINUTES = 10
 JOB_ID = "inflight_recheck"
@@ -45,12 +50,18 @@ def _redrive_due(row, attempts, now):
 
 def sweep(now=None):
     """Run one pass. Returns counts for logging and tests; never raises."""
-    from comicarr.app.downloads import postprocessing, recovery
+    from comicarr.app.downloads import left_behind, next_release, postprocessing, recovery
 
     summary = {"stopped": 0, "redriven": 0, "rechecked": 0}
     ctx = runtime.current()
+    presence.look_again()
     if getattr(ctx, "acquisition_workers_blocked", False):
         return summary
+    next_release.follow_up()
+    try:
+        left_behind.close_arrived()
+    except Exception as e:
+        logger.warn("[INFLIGHT-SWEEP] could not close what arrived: %s" % type(e).__name__)
     if getattr(ctx.config, "POST_PROCESSING", False) is not True:
         return summary
     now = now or datetime.datetime.now()
@@ -66,6 +77,8 @@ def sweep(now=None):
         try:
             if postprocessing.is_stalled_stop(row, payload):
                 summary["stopped"] += 1
+                if payload.get("library_missing") and ctx.missing_libraries:
+                    continue
                 if not _redrive_due(row, postprocessing.recovery_attempts(payload), now):
                     continue
                 result = postprocessing.recover(rkey)

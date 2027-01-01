@@ -29,11 +29,16 @@ from comicarr.app.weekly import queries as weekly_queries
 WEEKS_AHEAD = 4
 WEEKS_BEHIND = 52
 FETCH_RETRY_SECONDS = 15 * 60
+# A saved week that has not begun is read again when it is older than this: publishers go on announcing.
+FUTURE_WEEK_SECONDS = 6 * 60 * 60
+FUTURE_WEEK_TIMEOUT = 60
 
 _FETCH_LOCK = threading.Lock()
 _FETCH_ATTEMPTS: dict[tuple[str, str], float] = {}
 # Why each unfilled week is empty: the sources tried and their reason codes.
 _WEEK_ATTEMPTS: dict[tuple[str, str], list[dict]] = {}
+_REREAD_LOCK = threading.Lock()
+_REREADS: dict[tuple[str, str], threading.Thread] = {}
 
 
 WEEK_RANGE_MESSAGE = "Pick a week and year from %s weeks back to %s weeks ahead." % (WEEKS_BEHIND, WEEKS_AHEAD)
@@ -55,6 +60,22 @@ def _week_key(sunday):
     return str(int(week)), str(year)
 
 
+def reader_day(day):
+    """The date on a reader's own calendar, or None to go by the server's.
+
+    A page in another time zone is in the next or the last week for some hours,
+    so it sends its date. Time zones are one day apart at the most, but for a
+    few islands: a date further off comes from a wrong clock and does not count.
+    """
+    if day is None or abs((day - datetime.date.today()).days) > 1:
+        return None
+    return day
+
+
+def _current_sunday(today=None):
+    return week_sunday(*storyarcs_service.get_current_week(today=today or datetime.date.today()))
+
+
 def _parse(week, year):
     try:
         week_number, year_number = int(week), int(year)
@@ -72,8 +93,7 @@ def week_window(week=None, year=None, today=None):
     ``WEEKS_BEHIND`` weeks back and ``WEEKS_AHEAD`` weeks ahead of the
     current week.
     """
-    today = today or datetime.date.today()
-    current_sunday = week_sunday(*storyarcs_service.get_current_week(today=today))
+    current_sunday = _current_sunday(today)
     if week is None and year is None:
         sunday = current_sunday
     else:
@@ -143,6 +163,50 @@ def _ensure_week(window):
         logger.info("[PULL-LIST] Fetching the pull list for week %s, %s on demand" % (week, year))
         source = _fetch_week(week, year, window["start"])
     return "fetched" if source else "unavailable"
+
+
+def _reread_future_week(window, current):
+    """Read a saved week that has not begun again when it is due; return whether that is going on.
+
+    ``current`` is the Sunday of this week.
+
+    The scheduled job reads this week and the last one only, so a future week kept the releases
+    that were known when someone first opened it. Only Walksoftly is asked: the backup sources
+    know few future releases.
+    """
+    from comicarr.app.core import runtime
+    from comicarr.app.weekly import locg
+
+    workers = runtime.current().background_workers
+    week, year = key = window["week"], window["year"]
+    this_week = tuple(int(value) for value in reversed(_week_key(current)))
+
+    def store(pull, *_week):
+        # Shutdown waits for this write, but not for Walksoftly.
+        workers.start(locg.update_week, args=(pull, week, year, this_week), name="FUTURE-WEEK-SAVE").join()
+
+    def read():
+        try:
+            locg.locg(weeknumber=week, year=year, store=store, timeout=FUTURE_WEEK_TIMEOUT)
+        except Exception as e:
+            logger.warn("[PULL-LIST] Reading week %s, %s again failed: %s" % (week, year, e))
+
+    with _REREAD_LOCK:
+        running = _REREADS.get(key)
+        if running is not None and running.is_alive():
+            return True
+        last = _FETCH_ATTEMPTS.get(key)
+        if last is not None and time.monotonic() - last < FUTURE_WEEK_SECONDS:
+            return False
+        if not weekly_queries.has_week(week, year):
+            return False
+        _FETCH_ATTEMPTS[key] = time.monotonic()
+        try:
+            _REREADS[key] = workers.start(read, name="FUTURE-WEEK", daemon=True, drain=False)
+        except RuntimeError as e:
+            logger.fdebug("[PULL-LIST] Week %s, %s is not read again: %s" % (week, year, e))
+            return False
+    return True
 
 
 def library_state(series, issue):
@@ -255,13 +319,19 @@ def refresh_manga():
         mangaupdates.ensure_fresh(force=True)
 
 
-def get_week(week=None, year=None, today=None):
+def get_week(week=None, year=None, today=None, reader_today=None):
     """Return one week's releases with library state and navigation.
+
+    ``reader_today`` is the reader's own date (:func:`reader_day`). It decides which week is
+    this week on the page; what is read and stored goes by the server's date.
 
     ``rows`` are comics from the pull list; ``manga`` holds the week's manga,
     manhwa and manhua from MangaUpdates.
     """
-    window = week_window(week, year, today=today)
+    window = week_window(week, year, today=reader_today or today)
+    current = _current_sunday(today)
+    # Asked before the rows are read: the last answer with ``refreshing`` false has the new rows.
+    refreshing = window["start"] > current.isoformat() and _reread_future_week(window, current)
     rows = weekly_queries.get_weekly_releases(window["week"], window["year"])
     if rows:
         source = "stored"
@@ -269,7 +339,7 @@ def get_week(week=None, year=None, today=None):
         source = _ensure_week(window)
         # Another caller may have filled the week, or a failed fetch stored some rows.
         rows = weekly_queries.get_weekly_releases(window["week"], window["year"]) or []
-    week = {**window, "source": source, "rows": _annotate(rows), "manga": _manga_week(window)}
+    week = {**window, "source": source, "refreshing": refreshing, "rows": _annotate(rows), "manga": _manga_week(window)}
     if source == "unavailable":
         week["pull_attempts"] = list(_WEEK_ATTEMPTS.get((window["week"], window["year"]), []))
     return week

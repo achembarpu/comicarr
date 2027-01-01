@@ -19,6 +19,7 @@ from comicarr.app.common import configured, placement
 from comicarr.app.core import db, runtime
 from comicarr.app.core.tables import annuals, comics, importresults, issues, metadata
 from comicarr.app.imports import importinbox
+from comicarr.app.imports.finalization import finalize_manual_match
 from comicarr.app.library import filechecker
 from comicarr.app.series import folder_rescan
 from comicarr.app.series import queries as series_queries
@@ -274,15 +275,24 @@ def test_a_rescan_works_out_each_number_a_fixed_number_of_times(library, monkeyp
     assert len(calls) == 60 + 2 * 40
 
 
-def test_an_unreadable_issue_number_stops_only_the_files_that_reach_it(library):
-    _seed(library, ["1", "1.A", "2"])
-    (library.folder / _name(1)).write_bytes(b"one")
+def test_an_unreadable_issue_number_stops_no_file(library):
+    _seed(library, ["FCBD", "1.A", "HC", "2"])
+    for number in ("#1.A", "002", "#HC", "#Ashcan"):
+        (library.folder / ("Wizard %s (2024).cbz" % number)).write_bytes(b"one")
+
+    folder_rescan.force_rescan(SERIES)
+
+    assert _downloaded() == {"wiz-1.A", "wiz-2", "wiz-HC"}, "a file goes to the issue that says the same"
+
+
+def test_a_file_that_says_no_number_stays_with_its_issue(library):
+    _seed(library, ["1", "FCBD"], owned=["1", "FCBD"])
+    folder_rescan.force_rescan(SERIES)
+    assert _downloaded() == {"wiz-1", "wiz-FCBD"}
+
+    (library.folder / _name("FCBD")).unlink()
     folder_rescan.force_rescan(SERIES)
     assert _downloaded() == {"wiz-1"}
-
-    (library.folder / _name(2)).write_bytes(b"two")
-    with pytest.raises(ValueError):
-        folder_rescan.force_rescan(SERIES)
 
 
 def test_a_comic_that_is_still_being_copied_stays_in_the_inbox(library):
@@ -308,3 +318,97 @@ def test_a_comic_that_has_landed_is_filed(library, files_have_settled):
     assert importinbox.inboxScan(tell_arriving=told.append)["auto_imported"] == 1
     assert told == [0]
     assert _downloaded() == {"wiz-1"}
+
+
+def _leave_in_inbox(library, *numbers):
+    _seed(library, numbers)
+    for number in numbers:
+        (library.inbox / _name(number)).write_bytes(b"comic")
+    runtime.current().config.IMP_MOVE = False
+    assert importinbox.inboxScan()["auto_imported"] == len(numbers)
+    assert not list(library.folder.iterdir())
+
+
+def _filed(library):
+    return sorted(path.name for path in library.folder.iterdir())
+
+
+@pytest.mark.parametrize("operation", ("move", "copy"))
+def test_files_that_stayed_are_filed_once_the_person_asks_for_it(library, files_have_settled, operation):
+    _leave_in_inbox(library, 1, 2)
+    config = runtime.current().config
+
+    config.IMP_MOVE, config.IMP_FILE_OPTS = True, operation
+    first, second = importinbox.inboxScan(), importinbox.inboxScan()
+
+    assert _filed(library) == [_name(1), _name(2)]
+    assert _downloaded() == {"wiz-1", "wiz-2"}
+    assert (first["auto_imported"], second["auto_imported"]) == (2, 0)
+
+    # The person removed a copy from the library: it does not come back.
+    (library.folder / _name(1)).unlink()
+    folder_rescan.force_rescan(SERIES)
+    assert importinbox.inboxScan()["auto_imported"] == 0
+
+
+@pytest.mark.parametrize("operation, filed", (("move", 1), ("copy", 0)))
+def test_a_file_that_stayed_before_the_update_is_filed_where_that_is_certain(
+    library, files_have_settled, operation, filed
+):
+    """Such a record has no mark. A copy in the import folder may be of a comic that the person deleted."""
+    _leave_in_inbox(library, 1)
+    with db.get_engine().begin() as conn:
+        conn.execute(importresults.update().values(implog=None))
+    config = runtime.current().config
+
+    config.IMP_MOVE, config.IMP_FILE_OPTS = True, operation
+
+    assert importinbox.inboxScan()["auto_imported"] == filed
+    assert len(_filed(library)) == filed
+
+
+def test_a_file_matched_by_hand_keeps_its_issue_when_it_is_filed(library, files_have_settled):
+    _seed(library, [1, 2])
+    odd = library.inbox / "scan from the attic 002.cbz"
+    odd.write_bytes(b"comic")
+    config = runtime.current().config
+    config.IMP_MOVE = False
+    assert importinbox.inboxScan()["queued_for_review"] == 1
+    [import_id] = _rows(importresults, "impID")
+    finalize_manual_match(runtime.current(), [import_id], SERIES, fallback_issue_id="wiz-2")
+
+    config.IMP_MOVE = True
+    result = importinbox.inboxScan()
+
+    assert (result["auto_imported"], result["queued_for_review"]) == (1, 0)
+    assert _filed(library) == [odd.name]
+    assert _rows(importresults, "impID")[import_id]["IssueID"] == "wiz-2"
+
+
+def test_a_file_that_stayed_is_not_filed_beside_a_newer_one(library, files_have_settled):
+    _leave_in_inbox(library, 1)
+    (library.folder / "Wizard 001 (1991) (better).cbz").write_bytes(b"a better comic")
+    folder_rescan.force_rescan(SERIES)
+
+    runtime.current().config.IMP_MOVE = True
+    result = importinbox.inboxScan()
+
+    assert (result["auto_imported"], result["queued_for_review"]) == (0, 0)
+    assert len(_filed(library)) == 1 and (library.inbox / _name(1)).exists()
+
+
+def test_a_file_that_stayed_and_cannot_be_filed_waits_on_the_import_page(library, files_have_settled, monkeypatch):
+    _leave_in_inbox(library, 1)
+    runtime.current().config.IMP_MOVE = True
+
+    def full(*args, **kwargs):
+        raise OSError("No space left on device")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(placement, "place", full)
+        assert importinbox.inboxScan()["auto_imported"] == 0
+    assert [row["Status"] for row in _rows(importresults, "impID").values()] == ["Not Imported"]
+    assert (library.inbox / _name(1)).exists()
+
+    assert importinbox.inboxScan()["auto_imported"] == 1
+    assert _filed(library) == [_name(1)]

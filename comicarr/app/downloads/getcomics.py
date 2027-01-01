@@ -48,13 +48,25 @@ from comicarr.app.downloads.ddl_commands import DDLCommand, DDLCommandError
 from comicarr.app.downloads.silent_hosts import note_failure
 from comicarr.app.library import directories
 from comicarr.app.search import diagnostics as search_diagnostics
+from comicarr.app.search import failures as search_failures
 from comicarr.app.search import service as search_service
 from comicarr.app.search.evaluation import EvaluationSession
 
 GC_URL = "https://getcomics.org"
 
 
+def _refusal(status):
+    """The code and the sentence for a search that got something other than a list of posts."""
+    if status == 200:
+        return "request_error", "GetComics answered with a page instead of search results, which may be a bot check."
+    return "rate_limited" if status == 429 else "request_error", "GetComics refused the search (HTTP %s)." % status
+
+
 class GC(object):
+    # Why no search of this issue got an answer: a code and a sentence for a person. None once one did.
+    failure = None
+    answered = False
+
     # Which link labels on a GetComics post belong to each DDL_PRIORITY_ORDER mirror.
     MIRROR_SITES = {
         "mega": ("mega",),
@@ -234,9 +246,11 @@ class GC(object):
 
         except requests.exceptions.Timeout as e:
             logger.warn("Timeout occured fetching data from DDL: %s" % e)
+            self._note_failure("timeout", "GetComics did not answer in time.")
             return "no results"
         except requests.exceptions.ConnectionError as e:
             logger.warn("[WARNING] Connection refused to DDL site, stopped by a small tank. Error returned as : %s" % e)
+            self._note_failure("connection_error", search_failures.describe(e, self.url))
             if search_service.provider_unreachable(e):
                 search_service.disable_provider("DDL", "Connection Refused.")
             return "no results"
@@ -274,6 +288,10 @@ class GC(object):
         else:
             return verified_matches
 
+    def _note_failure(self, code, reason):
+        if not self.answered:
+            self.failure = (code, reason)
+
     def loadsite(self, id, link):
 
         title = os.path.join(runtime.current().config.CACHE_DIR, "html_cache", "getcomics-" + id)
@@ -288,6 +306,8 @@ class GC(object):
             return
         # Read all of it first: a page that breaks off must not replace a saved one.
         page = t.content
+        # Startup makes this folder only when direct downloads are on by then.
+        os.makedirs(os.path.dirname(title), exist_ok=True)
         with open(title + ".html", "wb") as f:
             f.write(page)
 
@@ -328,16 +348,20 @@ class GC(object):
                 logger.warn(
                     f"Search request not returned by GetComics (Code:{gc_page.status_code}).  This may be a CloudFlare block."
                 )
+                self._note_failure(*_refusal(gc_page.status_code))
                 break
 
             try:
                 posts = gc_page.json()
             except ValueError:
                 logger.warn("GetComics search did not return JSON. The WP API may be unavailable.")
+                self._note_failure(*_refusal(200))
                 break
             if not isinstance(posts, list):
                 logger.warn("GetComics search returned an unexpected payload. Aborting.")
+                self._note_failure(*_refusal(200))
                 break
+            self.answered, self.failure = True, None
 
             try:
                 total_pages = int(gc_page.headers.get("X-WP-TotalPages", 1))
@@ -439,6 +463,7 @@ class GC(object):
             needle_style = "text-align: center;"
             option_find = f.find("p", {"style": needle_style})
             i = 0
+            size = None
             if option_find is None:
                 excerpt = f.find("p", class_="post-excerpt")
                 if excerpt is not None and needle_style in excerpt.text:
@@ -483,7 +508,7 @@ class GC(object):
                     "title": title,
                     "pubdate": datetime.datetime.fromtimestamp(float(datestamp)).strftime("%a, %d %b %Y %H:%M:%S"),
                     "filename": filename,
-                    "size": re.sub(" ", "", size).strip(),
+                    "size": re.sub(" ", "", size).strip() if size else None,
                     "pack": pack,
                     "series": series,
                     "gc_booktype": gc_booktype,
@@ -613,15 +638,16 @@ class GC(object):
                         i += 1
 
             else:
-                lk = f.find("a")
-                if looped_thru_once is False and lk["title"] == "Read Online":
+                lk = f.find("a", href=True)
+                button = (lk.get("title") or lk.get_text(" ", strip=True)) if lk else ""
+                if looped_thru_once is False and button == "Read Online":
                     valid_links[multiple_links].update({"links": gather_links})
                     looped_thru_once = True
                     gather_links = []
                     i = 0
                     series = None
                 else:
-                    t_site = re.sub("link", "", lk["title"].lower()).strip()
+                    t_site = re.sub("link", "", button.lower()).strip()
                     ltf = False
                     if link_type_failure is not None:
                         if [
@@ -637,7 +663,7 @@ class GC(object):
                             )
                             ltf = True
 
-                    if not ltf:
+                    if lk and not ltf:
                         if "sh.st" not in lk["href"]:
                             gather_links.append(
                                 {

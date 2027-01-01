@@ -30,12 +30,14 @@ import re
 import threading
 import time
 from datetime import datetime
+from itertools import zip_longest
 
 import requests
 
 from comicarr.app.common import series_kind
 from comicarr.app.common.user_agent import app_user_agent
 from comicarr.app.core import logger, runtime
+from comicarr.app.manga import manga_parser
 from comicarr.app.series.service import listLibrary
 
 MANGADEX_API_BASE = "https://api.mangadex.org"
@@ -269,6 +271,16 @@ def _get_languages():
 
     languages = runtime.current().config.MANGADEX_LANGUAGES.split(",")
     return [lang.strip().lower() for lang in languages if lang.strip()]
+
+
+# MangaDex lists most Spanish and Portuguese chapters under the code of Latin America and of Brazil only.
+_AMERICAN = {"es": "es-la", "pt": "pt-br"}
+
+
+def _chapter_languages():
+    """The languages somebody chose. Last come the American codes of "es" and "pt", for chapters that have no other."""
+    chosen = _get_languages()
+    return list(dict.fromkeys(chosen + [_AMERICAN[language] for language in chosen if language in _AMERICAN]))
 
 
 def _extract_cover_url(manga_data):
@@ -563,6 +575,35 @@ def search_manga(name, limit=None, offset=None, sort=None):
         return _search_failed(page_limit, page_offset)
 
 
+def _titles_for_search(attributes, title):
+    """The alternate titles that release names use: in your languages, English and romaji, and last the original one.
+
+    MangaDex lists them in every language and no useful order, and only the
+    first few are searched. So each language gives its first title before any
+    gives its second. Titles in other languages are left out: a release under
+    one of them is in that language too.
+    """
+    found = {}
+    known = {_title_key(title)}
+    for alt in attributes.get("altTitles") or []:
+        for language, text in alt.items():
+            # "!" and "#" separate the stored titles.
+            text = " ".join(re.sub("[!#]", " ", text or "").split())
+            key = _title_key(text)
+            if key and key not in known:
+                known.add(key)
+                found.setdefault("romaji" if language.endswith("-ro") else language, []).append(text)
+    order = dict.fromkeys([*_get_languages(), "en", "romaji"])
+    turns = zip_longest(*(found.get(language, ()) for language in order))
+    original = attributes.get("originalLanguage") or "ja"
+    last = () if original in order else found.get(original, ())
+    return [text for turn in turns for text in turn if text] + list(last)
+
+
+def _title_key(title):
+    return re.sub(r"[\W_]", "", manga_parser.plain_letters(title or "")).lower()
+
+
 def details_request(manga_id):
     """The request for the details of one manga."""
     return f"/manga/{manga_id}", {"includes[]": ["cover_art", "author", "artist", "tag"]}
@@ -599,11 +640,7 @@ def get_manga_details(manga_id):
     attributes = manga.get("attributes", {})
 
     title = _get_localized_string(attributes.get("title", {}))
-    alt_titles = []
-    for alt in attributes.get("altTitles", []):
-        alt_title = _get_localized_string(alt)
-        if alt_title and alt_title != title:
-            alt_titles.append(alt_title)
+    alt_titles = _titles_for_search(attributes, title)
 
     description = _get_localized_string(attributes.get("description", {}))
 
@@ -745,7 +782,7 @@ def chapters_request(manga_id, languages=None, limit=100, offset=0):
     """The request for one page of a manga's chapter list."""
     return "/chapter", {
         "manga": manga_id,
-        "translatedLanguage[]": _get_languages() if languages is None else languages,
+        "translatedLanguage[]": _chapter_languages() if languages is None else languages,
         "limit": min(limit, 100),
         "offset": offset,
         "order[chapter]": "asc",
@@ -911,7 +948,7 @@ def get_all_chapters(manga_id, languages=None, include_unavailable=True):
     """
     manga_id = series_kind.strip_prefix(manga_id)
 
-    cache_key = f"{manga_id}:{','.join(languages or _get_languages())}:{include_unavailable}"
+    cache_key = f"{manga_id}:{','.join(languages or _chapter_languages())}:{include_unavailable}"
     if cache_key in _CHAPTER_CACHE:
         cache_entry = _CHAPTER_CACHE[cache_key]
         if time.time() - cache_entry["timestamp"] < CACHE_TTL:
@@ -942,7 +979,7 @@ def get_all_chapters(manga_id, languages=None, include_unavailable=True):
     # last-wins, so an enabled fallback language silently overwrites the
     # preferred one and the chapter surfaces in the UI in a language the
     # operator never chose to read.
-    priority = languages if languages is not None else _get_languages()
+    priority = languages if languages is not None else _chapter_languages()
 
     def _language_rank(chapter):
         """Rank a chapter by its language's position in the priority list (lower wins)."""

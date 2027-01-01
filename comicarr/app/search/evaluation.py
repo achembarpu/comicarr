@@ -28,10 +28,12 @@ from wsgiref.handlers import format_date_time
 from comicarr.app.common import configured as configured
 from comicarr.app.common import numbers as common_numbers
 from comicarr.app.common import series_kind
+from comicarr.app.config.registry import DEFAULT_IGNORED_SEARCH_WORDS
 from comicarr.app.core import logger, runtime
-from comicarr.app.library import filechecker
+from comicarr.app.library import book_names, filechecker
+from comicarr.app.library.title_spelling import LibrarySpelling
 from comicarr.app.manga import manga_parser
-from comicarr.app.search import _pack_membership, _release_title
+from comicarr.app.search import _pack_membership, _release_title, prowlarr
 from comicarr.app.search._release_identity import generate_id
 from comicarr.app.search.diagnostics import log_evaluation, safe_provider_name
 
@@ -95,6 +97,7 @@ class ReleaseCandidateEvaluation:
     exception: Exception | None = field(default=None, repr=False)
     reconstruction_hint: dict | None = field(default=None, repr=False)
     satisfies: list | None = None
+    posted_to_usenet: str | None = field(default=None, repr=False)
 
     def as_dict(self):
         payload = {"candidate": dict(self.candidate), "verdict": dict(self.verdict)}
@@ -179,6 +182,61 @@ def _other_edition(title, names):
     return any(words.search(title) and not any(words.search(name) for name in names) for words in _EDITIONS)
 
 
+_NAME_KEYS = ("series_name", "series_name_decoded", "alt_series")
+
+
+# Many Usenet servers keep their posts longer than this, but not all of them do.
+_OLD_POST_DAYS = 3500
+# How much a release that comes last can be hoped for. The lowest comes first.
+_COMIC_EBOOK, _MAY_BE_OLD, _OTHER_LANGUAGE, _HARDLY = 1, 2, 4, 8
+
+
+def posts_may_be_old(info):
+    """Whether the issue came out so long ago that not every Usenet server still has the posts of that time."""
+    came_out = [str(info[key])[:10] for key in ("StoreDate", "IssueDate") if str(info.get(key) or "0")[0] != "0"]
+    old = (datetime.date.today() - datetime.timedelta(days=_OLD_POST_DAYS)).isoformat()
+    return bool(came_out) and min(came_out) < old
+
+
+def _posted_lately(posted):
+    """Whether ``posted``, the day a release came to Usenet, is known and not long ago."""
+    try:
+        return email.utils.parsedate_to_datetime(posted).date() > datetime.date.today() - datetime.timedelta(
+            days=_OLD_POST_DAYS
+        )
+    except (TypeError, ValueError):
+        return False
+
+
+def _comes_last(match, info):
+    """0, or how late a release comes that may well not arrive.
+
+    Nobody shares it, or the person's Usenet server may not reach back to it. The
+    usual date of a post does not settle that: a Usenet indexer may give the day it
+    listed the post, years later. If it does not name the day of the post as well,
+    only the issue tells how old it can be.
+    """
+    if info.get("RSS") == "yes":
+        return 0
+    provider_type = (info.get("provider_stat") or {}).get("type")
+    if provider_type == "torznab":
+        return _HARDLY if match.candidate["metrics"].get("seeders") == 0 else 0
+    # Whoever sets the days of their server gets nothing older than that anyway.
+    if provider_type != "newznab" or runtime.current().config.USENET_RETENTION:
+        return 0
+    if not prowlarr.within_retention([{"pubdate": match.candidate["published_at"]}], _OLD_POST_DAYS):
+        return _HARDLY
+    return _MAY_BE_OLD if posts_may_be_old(info) and not _posted_lately(match.posted_to_usenet) else 0
+
+
+def _in_another_language(match, info):
+    """Whether the release says that it is in a language that nobody here is known to read."""
+    # The setting is made for names and chapters of manga. It is also the only one that says what somebody reads.
+    wanted = (getattr(runtime.current().config, "MANGADEX_LANGUAGES", None) or "en").split(",")
+    name = info.get("manga_match_name") or info.get("ComicName")
+    return _release_title.other_language(match.candidate["title"], name, wanted) is not None
+
+
 def _same_release(left, right):
     identity = "provider_item_id"
     return (
@@ -186,6 +244,17 @@ def _same_release(left, right):
         and left.candidate["title"] == right.candidate["title"]
         and left.reconstruction_hint.get(identity) == right.reconstruction_hint.get(identity)
     )
+
+
+def _means_a_novel(title, from_feed):
+    """Whether the ignored word "ebook" refuses ``title``. It does wherever somebody chose the words.
+
+    Nobody chose the default list, and it keeps novels out. A comic in a feed is
+    left to the search, which first looks for a copy that is not an eBook.
+    """
+    if list(runtime.current().config.IGNORE_SEARCH_WORDS) != list(DEFAULT_IGNORED_SEARCH_WORDS):
+        return True
+    return _release_title.says_ebook(title) and (from_feed or not _release_title.is_comic_ebook(title))
 
 
 def _add_once(listed, outcomes):
@@ -223,6 +292,10 @@ class EvaluationSession:
         self._searched_item = searched_item
         self._eligible = eligible
         self._observed = []
+        self._unshared = []
+        # Set by the search: whether only Usenet indexers are left to ask, and whether old posts must wait.
+        self.only_usenet_left = False
+        self.old_posts_wait = lambda: False
 
     def _reject(self, reason_code, *, cause=None):
         if self._override_reason == reason_code:
@@ -236,6 +309,56 @@ class EvaluationSession:
         """Start a new provider search while retaining collected review results."""
         self._accepted = []
         self.matches = []
+        self._unshared = []
+
+    def without_unshared(self, matches, is_info):
+        """``matches`` but for what comes last, kept for ``take_unshared``.
+
+        That is a torrent without seeders, a post that may be very old, a release in
+        another language, and the eBook of a comic, mostly a PDF.
+        """
+        info = is_info or {}
+        late = [
+            (
+                match,
+                _comes_last(match, info)
+                + _OTHER_LANGUAGE * _in_another_language(match, info)
+                + _COMIC_EBOOK * _release_title.is_comic_ebook(match.candidate["title"]),
+            )
+            for match in matches
+        ]
+        if any(when == _MAY_BE_OLD for _match, when in late) and self._old_post_is_the_best_left():
+            late = [(match, 0 if when == _MAY_BE_OLD else when) for match, when in late]
+        # The next spelling of the query finds the same releases again.
+        known = [match for _late, answer, _info in self._unshared for match in answer]
+        for how_late in sorted({when for _match, when in late if when}):
+            new = [m for m, when in late if when == how_late and not any(_same_release(m, other) for other in known)]
+            if new:
+                self._unshared.append((how_late, new, is_info))
+        return tuple(match for match, when in late if not when)
+
+    def _old_post_is_the_best_left(self):
+        """Whether nothing can come before a post that may be old, so that waiting only costs requests.
+
+        The age of the issue says it, so every Usenet post of the issue may be old. The
+        first one found is then the one taken at the end, whatever else is asked.
+        """
+        return (
+            self.only_usenet_left
+            and all(how_late >= _MAY_BE_OLD for how_late, _matches, _info in self._unshared)
+            and not self.old_posts_wait()
+        )
+
+    @staticmethod
+    def may_be_too_old(matches, info):
+        """Whether the person's Usenet server may not reach back to one of these posts."""
+        usenet = (info.get("provider_stat") or {}).get("type") == "newznab"
+        return usenet and any(_comes_last(match, info) for match in matches)
+
+    def take_unshared(self):
+        """What ``without_unshared`` kept, the better ones first: the matches of each answer, with what was asked."""
+        unshared, self._unshared = sorted(self._unshared, key=lambda kept: kept[0]), []
+        return [(matches, info) for _late, matches, info in unshared]
 
     def evaluate(self, entries, is_info=None, *, prefer_pack=None):
         """Return ordered verdicts and selected candidates for one collection.
@@ -287,9 +410,10 @@ class EvaluationSession:
             elif not selected and fallback is not None:
                 selected = [fallback]
         if self.review and error is None:
-            if (is_info or {}).get("manga_match_name") or (is_info or {}).get("manga_chapter_target"):
+            query = is_info or {}
+            if query.get("manga_match_name") or query.get("manga_chapter_target") or query.get("plain_spelling"):
                 # The "vNN" and "vol NN" (or "cNNN" and "chapter NNN") queries can return the same release,
-                # and a grab needs exactly one match.
+                # and so can both spellings of a title. A grab needs exactly one match.
                 _add_once(self.evaluations, outcomes)
             else:
                 self.evaluations.extend(outcomes)
@@ -458,6 +582,7 @@ class EvaluationSession:
             self._verdict(reason_code, match_kind=accepted.match_kind),
             _handoff=accepted._handoff,
             reconstruction_hint=reconstruction_hint,
+            posted_to_usenet=(self._entry_value(entry, "newznab") or {}).get("usenetdate"),
         )
 
     def _match_entry(self, entry, is_info):
@@ -503,7 +628,7 @@ class EvaluationSession:
         except Exception:
             pack = False
         detected_pack = None
-        chapter_release = None
+        chapter_release = volume_release = None
 
         alt_match = False
 
@@ -541,6 +666,8 @@ class EvaluationSession:
         for x in runtime.current().config.IGNORE_SEARCH_WORDS:
             if x.lower() in ComicTitle.lower():
                 ignored.append(x)
+        if ignored == ["ebook"] and not _means_a_novel(ComicTitle, from_feed=RSS == "yes"):
+            ignored = []
 
         if ignored:
             logger.fdebug(
@@ -552,6 +679,12 @@ class EvaluationSession:
         if _release_title.is_video_release(ComicTitle, match_name):
             logger.fdebug("Video release detected. Ignoring this result: %s" % ComicTitle)
             self._reject("ignored.video_release")
+
+        if is_info.get("manga_names") or manga_chapter_target:
+            book_size = int(entry["size"]) if self._entry_value(entry, "only_a_book") else None
+            if manga_parser.may_be_prose(ComicTitle, match_name, book_size, is_volume=manga_volume_pass):
+                logger.fdebug("This may be the light novel. Ignoring this result: %s" % ComicTitle)
+                self._reject("rejected.book_type")
 
         ComicTitle = _release_title.normalize_title(ComicTitle, match_name, SeriesYear)
 
@@ -794,6 +927,8 @@ class EvaluationSession:
 
             if pack is not True and not manga_volume_pass and (manga_chapter_target or _manga_bypass(booktype)):
                 chapter_release = manga_parser.chapter_release(ComicTitle, match_name, SeriesYear)
+            if pack is not True and manga_volume_pass:
+                volume_release = manga_parser.volume_release(ComicTitle, match_name, SeriesYear)
             if pack is not True and allow_packs and "DDL" not in nzbprov:
                 from comicarr.app.search.packs import parse_pack_title, parse_series_pack_title
 
@@ -837,25 +972,29 @@ class EvaluationSession:
                     "comiclocation": None,
                     "parse_status": "success",
                 }
-            elif chapter_release is not None:
+            elif chapter_release is not None or volume_release is not None:
+                release = chapter_release or volume_release
                 parsed_comic = {
                     "booktype": "manga",
                     "comicfilename": ComicTitle,
-                    "series_name": chapter_release["series"],
-                    "series_name_decoded": chapter_release["series"],
+                    "series_name": release["series"],
+                    "series_name_decoded": release["series"],
                     "issueid": None,
-                    "series_volume": None,
+                    "series_volume": "v%s" % volume_release["volume"] if volume_release else None,
                     "alt_series": None,
                     "alt_issue": None,
-                    "issue_year": chapter_release["year"],
-                    "issue_number": chapter_release["chapter"],
+                    "issue_year": release["year"],
+                    "issue_number": release.get("chapter"),
                     "scangroup": None,
                     "sub": None,
                     "comiclocation": None,
                     "parse_status": "success",
                 }
             else:
-                p_comic = filechecker.FileChecker(file=ComicTitle, watchcomic=match_name)
+                name_read = ComicTitle
+                if booktype in book_names.BOOK_TYPES:
+                    name_read = book_names.without_volume(ComicTitle, match_name, ComicID)
+                p_comic = filechecker.FileChecker(file=name_read, watchcomic=match_name)
                 parsed_comic = p_comic.listFiles()
                 # A GetComics post names its year in the Year field even when the title has none.
                 post_year = str(entry.get("year") or "")
@@ -863,6 +1002,10 @@ class EvaluationSession:
                     parsed_comic["issue_year"] = post_year
                 if parsed_comic["issue_year"] is None:
                     parsed_comic["issue_year"] = _release_title.bracketed_year(ComicTitle)
+                if parsed_comic["issue_year"] is None and (years := _release_title.years_stated(ComicTitle)):
+                    # "(1998-2001)" is the whole run. One that ended before this series began is another run.
+                    if _year_before(years[1], SeriesYear):
+                        parsed_comic["issue_year"] = str(years[1])
                 if manga_volume_pass:
                     dated = _VOLUME_THEN_YEAR.fullmatch(parsed_comic["series_volume"] or "")
                     if dated:
@@ -893,6 +1036,19 @@ class EvaluationSession:
             or re.sub("None", "issue", str(booktype)) in parsed_comic["booktype"]
         ):
             try:
+                if manga_volume_pass or manga_chapter_target or booktype_bypasses_format_gates(booktype):
+                    # Release names seldom carry the accents or the "\u00d7" of a title.
+                    release = chapter_release or volume_release
+                    if release and not release.get("other_name") and not match_name.isascii():
+                        parsed_comic["series_name"] = parsed_comic["series_name_decoded"] = match_name
+                    match_name = manga_parser.plain_letters(match_name)
+                    parsed_comic = {
+                        key: manga_parser.plain_letters(value) if key in _NAME_KEYS and value else value
+                        for key, value in parsed_comic.items()
+                    }
+                else:
+                    # The import goes by the library as well, so what is accepted here also arrives.
+                    parsed_comic = LibrarySpelling().of(parsed_comic, [match_name])
                 fcomic = filechecker.FileChecker(watchcomic=match_name)
                 filecomic = fcomic.matchIT(parsed_comic)
                 if manga_volume_pass and filecomic["process_status"] == "fail":
@@ -1003,10 +1159,11 @@ class EvaluationSession:
         # carries the later year of a digital edition: only a year from before
         # the series counts against it, unless the name states no volume. For a
         # one-shot only such an early year counts.
+        older_book = False
         if booktype in ("TPB", "HC", "GN", "TPB/GN/HC/One-Shot"):
-            v1_needs_year = bool(parsed_comic.get("series_volume_implied")) or _year_before(
-                parsed_comic["issue_year"], SeriesYear
-            )
+            # Such a year is that of an older edition for every book number.
+            older_book = _year_before(parsed_comic["issue_year"], SeriesYear)
+            v1_needs_year = bool(parsed_comic.get("series_volume_implied")) or older_book
         elif booktype == "One-Shot":
             v1_needs_year = _year_before(parsed_comic["issue_year"], SeriesYear)
         else:
@@ -1014,7 +1171,7 @@ class EvaluationSession:
         ambiguous_v1 = (
             v1_needs_year
             and vers4vol != "no"
-            and int(re.sub("[^0-9]", "", vers4vol)) == 1
+            and (older_book or int(re.sub("[^0-9]", "", vers4vol)) == 1)
             and parsed_comic["issue_year"] is not None
             and manga_volume_pass is False
         )
@@ -1383,6 +1540,11 @@ class EvaluationSession:
                     now_issue = re.fullmatch(r"(\d+)[\s.]*now", filecomic["justthedigits"].strip(), re.IGNORECASE)
                     if now_issue and comintIss != intIss:
                         comintIss = configured.issuedigits(now_issue.group(1))
+                    if not configured.is_numbered(IssueNumber or "1") and not configured.same_issue_number(
+                        filecomic["justthedigits"], IssueNumber
+                    ):
+                        # The wanted issue is called "FCBD", say, and this one "HC".
+                        comintIss = 11111111111
                     logger.fdebug("integer value of issue we have found : %s" % comintIss)
                 else:
                     comintIss = 11111111111

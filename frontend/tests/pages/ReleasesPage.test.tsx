@@ -260,6 +260,54 @@ describe("ReleasesPage", () => {
     expect(phoneId.className).toMatch(/max-md:inline/);
   });
 
+  it.each([
+    ["the page as it opens", "/releases", ["week=null"]],
+    [
+      "an old link to a week",
+      "/releases?week=52&year=2026",
+      ["week=52", "week=null"],
+    ],
+  ])("sends its own date with %s", async (_name, address, weeks) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      // Late in the evening here is the next day in UTC.
+      vi.setSystemTime(new Date(2027, 0, 2, 23, 30));
+      const asked: string[] = [];
+      const note = ({ request }: { request: Request }) => {
+        const { pathname, searchParams } = new URL(request.url);
+        asked.push(
+          `${pathname} week=${searchParams.get("week")} ${searchParams.get("today")}`,
+        );
+      };
+      server.use(
+        http.get("/api/weekly", (info) => {
+          note(info);
+          return HttpResponse.json(
+            weeklyWeek([weeklyRow()], { week: "52", offset: -1 }),
+          );
+        }),
+        http.get("/api/upcoming", (info) => {
+          note(info);
+          return HttpResponse.json([]);
+        }),
+      );
+      const user = userEvent.setup();
+      render(<ReleasesPage />, { route: address, useMemoryRouter: true });
+      await user.click(
+        await screen.findByRole("button", { name: "This week" }),
+      );
+      await waitFor(() =>
+        expect([...new Set(asked)].sort()).toEqual(
+          ["/api/upcoming", "/api/weekly"].flatMap((path) =>
+            weeks.map((week) => `${path} ${week} 2027-01-02`),
+          ),
+        ),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("steps to the next week and back to this week", async () => {
     const requested: string[] = [];
     server.use(
@@ -307,6 +355,63 @@ describe("ReleasesPage", () => {
     const next = await screen.findByRole("button", { name: "Next week" });
     await waitFor(() => expect(next.hasAttribute("disabled")).toBe(true));
     expect(screen.getByText("In 4 weeks")).toBeTruthy();
+  });
+
+  it("sends a new series without a ComicVine id to the search", async () => {
+    server.use(
+      http.get("/api/weekly", () =>
+        HttpResponse.json(
+          weeklyWeek([
+            weeklyRow({
+              COMIC: "Copper & Ledger",
+              ISSUE: "1",
+              rowid: 9,
+              ComicID: null,
+              IssueID: null,
+              state: "not_in_library",
+              in_library: false,
+            }),
+          ]),
+        ),
+      ),
+    );
+    renderIndustry();
+
+    const add = await screen.findByRole("link", {
+      name: "Add Copper & Ledger",
+    });
+    const target = new URL(add.getAttribute("href")!, "http://localhost");
+    expect(target.pathname).toBe("/search");
+    expect(Object.fromEntries(target.searchParams)).toEqual({
+      q: "Copper & Ledger",
+      type: "comic",
+    });
+  });
+
+  it("shows a future week's new releases once it has been read again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let answers = 0;
+    server.use(
+      http.get("/api/weekly", () => {
+        answers += 1;
+        const rows = [weeklyRow({ COMIC: "Known Early", rowid: 1 })];
+        if (answers > 1)
+          rows.push(weeklyRow({ COMIC: "Announced Later", rowid: 2 }));
+        return HttpResponse.json(
+          weeklyWeek(rows, { offset: 2, refreshing: answers === 1 }),
+        );
+      }),
+    );
+    try {
+      renderIndustry("/releases?view=all&week=43&year=2026");
+      expect(await screen.findByText("Known Early")).toBeTruthy();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await screen.findByText("Announced Later")).toBeTruthy();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(answers).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("filters and sorts the week, and counts each format", async () => {

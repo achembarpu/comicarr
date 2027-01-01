@@ -21,6 +21,7 @@ from sqlalchemy import and_, case, literal, or_, select, union_all
 
 from comicarr.app.acquisition.models import ItemOutcome
 from comicarr.app.attention import read
+from comicarr.app.common.dates import with_utc_offset
 from comicarr.app.core import db
 from comicarr.app.core.database import paginated_query
 from comicarr.app.core.tables import acquisition_run_items, activity_events, pipeline_journal
@@ -38,6 +39,7 @@ IN_FLIGHT_ITEM_STATES = (ItemOutcome.ACCEPTED.value, ItemOutcome.RUNNING.value)
 # An in-flight row that has not moved for this long is "stuck" rather than
 # "moving now". The dashboard's Downloads rail splits the in-flight count on it.
 STUCK_AFTER = datetime.timedelta(days=7)
+_NO_TIME = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
 
 
 def _clamp_timeline_limit(limit):
@@ -117,6 +119,20 @@ def list_timeline_events(limit=None, offset=None, scope_type=None, scope_id=None
         activity_events.c.event_id.desc(),
     )
     return paginated_query(stmt, limit=page_limit, offset=page_offset)
+
+
+def get_last_series_add(comic_id):
+    """The newest event about an add of this series, or None."""
+    return db.select_one(
+        select(activity_events)
+        .where(
+            activity_events.c.activity == "add",
+            activity_events.c.subject_type == "series",
+            activity_events.c.subject_id == str(comic_id),
+        )
+        .order_by(activity_events.c.created_at.desc(), activity_events.c.event_id.desc())
+        .limit(1)
+    )
 
 
 def _text(value):
@@ -201,14 +217,14 @@ def _shape_journal_item(row):
         "issueid": issueid,
         "comicid": _text(payload.get("comicid")) or _text(payload.get("ComicID")),
         "provider": _text(row.get("provider")),
-        "updated_at": row.get("updated_date"),
+        "updated_at": with_utc_offset(row.get("updated_date")),
         "retry_postprocess": retry_postprocess_eligible(row, payload),
     }
 
 
 def _in_flight_sort_key(item):
     identity = item.get("item_id") if item.get("kind") == "run" else item.get("release_key")
-    return (item.get("updated_at") or "", item.get("kind") or "", str(identity or ""))
+    return (_parse_updated_at(item.get("updated_at")) or _NO_TIME, item.get("kind") or "", str(identity or ""))
 
 
 def _parse_updated_at(value):

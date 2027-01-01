@@ -15,6 +15,7 @@ modules add a manga through ``app/series/add.add_manga``.
 """
 
 import os
+import re
 
 from sqlalchemy import delete, select
 
@@ -27,6 +28,7 @@ from comicarr.app.core import db, logger, runtime
 from comicarr.app.core.tables import comics, issues
 from comicarr.app.library import directories
 from comicarr.app.metadata import service as metadata_service
+from comicarr.app.series import queries as series_queries
 from comicarr.app.series import service as series_service
 from comicarr.app.series.add_activity import emit_add_activity
 
@@ -275,27 +277,72 @@ def _populate_manga_chapters(mangaid, manga_name, mangadex_uuid, mal_num_chapter
     return {"total": total, "issue_count": issue_count, "latest_chapter": latest_chapter}
 
 
-def _manga_series_folder(manga_dest, manga_name, manga_year):
+def _formatted_folder(folder_format, manga_name, manga_year, author):
+    """The Folder Format filled in for a manga, below its library. "" when nothing is left of it.
+
+    The author stands in for the publisher, as on the series page. A variable
+    that a manga has no value for is left out, with the brackets around it.
+    """
+    undated = str(manga_year or "0000") == "0000"
+    absent = r"\$(?:VolumeN|Imprint|Type%s)" % ("|VolumeY|Year" if undated else "")
+    series = common_strings.foldersafe(manga_name)
+    publisher = common_strings.foldersafe(str(author or "")[:100]).strip(" .") or "Unknown"
+    values = {
+        "$Series": series,
+        "$Publisher": publisher,
+        "$Year": str(manga_year),
+        "$series": series.lower(),
+        "$publisher": publisher.lower(),
+        "$VolumeY": "V%s" % manga_year,
+    }
+    folders = []
+    for part in re.split(r"[\\/]", folder_format):
+        kept = re.sub(r"[ _-]*(?:\((?:%s)\)|\[(?:%s)\]|(?:%s))" % (absent, absent, absent), "", part)
+        part = common_strings.filesafe(part if kept == part else kept.strip(" _-"))
+        name = re.sub("|".join(map(re.escape, values)), lambda found: values[found.group()], part)
+        # Windows refuses a dot at the end.
+        folders.append(name.strip().rstrip(" ."))
+    folder = os.path.join("", *filter(None, folders))
+    if getattr(runtime.current().config, "REPLACE_SPACES", False):
+        folder = folder.replace(" ", runtime.current().config.REPLACE_CHAR or "_")
+    return folder
+
+
+def _manga_series_folder(manga_dest, manga_name, manga_year, author=None):
     """The library folder for a manga Series being added.
 
     Uses the folder format ("$Series ($Year)" by default), unless that folder
     does not exist yet and one named for the plain title does. Manga libraries
     built by hand or by other tools usually use the plain title, and creating
     the formatted folder beside it left two folders for one Series, with
-    Comicarr watching the empty one.
+    Comicarr watching the empty one. A folder with the name that Comicarr gave
+    until 0.68 is used again too. The folder of another Series never is.
     """
-    folder_format = runtime.current().config.FOLDER_FORMAT or "$Series ($Year)"
-    formatted = common_strings.filesafe(folder_format.replace("$Series", manga_name).replace("$Year", str(manga_year)))
     root = os.path.normpath(os.path.abspath(manga_dest))
-    formatted_path = os.path.join(manga_dest, formatted)
-    checked_formatted = os.path.normpath(os.path.join(root, formatted))
-    plain_path = os.path.normpath(os.path.join(root, common_strings.filesafe(manga_name)))
-    if not checked_formatted.startswith(root + os.sep) or not plain_path.startswith(root + os.sep):
-        return formatted_path
-    if plain_path != checked_formatted and not os.path.isdir(checked_formatted) and os.path.isdir(plain_path):
-        logger.info("[MANGA] Using the existing folder %s for %s" % (plain_path, manga_name))
-        return plain_path
-    return formatted_path
+    folder_format = runtime.current().config.FOLDER_FORMAT or "$Series ($Year)"
+    plain = common_strings.foldersafe(manga_name)
+    earlier = common_strings.foldersafe(manga_name, folder_format.replace("$Year", str(manga_year)))
+    formatted = _formatted_folder(folder_format, manga_name, manga_year, author) or earlier
+    taken = [
+        os.path.normpath(row["ComicLocation"])
+        for row in db.select_all(select(comics.c.ComicLocation).where(comics.c.ComicLocation.is_not(None)))
+        if row["ComicLocation"]
+    ]
+
+    for folder in (formatted, earlier, plain):
+        path = os.path.normpath(os.path.join(root, folder))
+        if not path.startswith(root + os.sep) or not os.path.isdir(path):
+            continue
+        if not any(other == path or other.startswith(path + os.sep) for other in taken):
+            if folder != formatted:
+                logger.info("[MANGA] Using the existing folder %s for %s" % (path, manga_name))
+            return os.path.join(manga_dest, folder)
+
+    folder, number = formatted, 1
+    while os.path.normpath(os.path.join(root, folder)) in taken:
+        number += 1
+        folder = "%s (%d)" % (formatted, number)
+    return os.path.join(manga_dest, folder)
 
 
 def add_mangadex(mangaid, imported=None, calledfrom=None, location=None, announce=False):
@@ -324,16 +371,10 @@ def add_mangadex(mangaid, imported=None, calledfrom=None, location=None, announc
         stmt = select(comics).where(comics.c.ComicID == mangaid)
         dbmanga = next((dict(row._mapping) for row in conn.execute(stmt)), None)
 
+    series_queries.status_before_loading(mangaid, dbmanga and dbmanga["Status"])
     if dbmanga is not None:
-        if dbmanga["Status"] == "Active":
-            series_status = "Active"
-        elif dbmanga["Status"] == "Paused":
-            series_status = "Paused"
-        else:
-            series_status = "Loading"
         comlocation = dbmanga["ComicLocation"]
     else:
-        series_status = "Loading"
         comlocation = location
 
     if dbmanga is None:
@@ -346,7 +387,7 @@ def add_mangadex(mangaid, imported=None, calledfrom=None, location=None, announc
                 controlValueDict,
             )
             emit_add_activity("failed", mangaid, reason_detail="MangaDex details fetch failed")
-            return {"status": "incomplete"}
+            return {"status": "incomplete", "reported": True}
         existing = find_existing_manga_series(
             comic_id=mangaid,
             mal_id=manga.get("mal_id"),
@@ -355,16 +396,15 @@ def add_mangadex(mangaid, imported=None, calledfrom=None, location=None, announc
         if existing:
             return _refuse_duplicate_manga(mangaid, existing)
 
-    db.upsert("comics", {"Status": "Loading"}, controlValueDict)
+    series_queries.begin_loading(mangaid, dbmanga and dbmanga["Status"])
 
     if dbmanga is not None:
         manga = mangadex.get_manga_details(mangaid)
         if not manga:
             logger.error("[MANGADEX] Error fetching manga details for: %s" % mangaid)
-            restore_status = series_status if series_status != "Loading" else "Active"
-            db.upsert("comics", {"Status": restore_status}, controlValueDict)
+            series_queries.end_loading(mangaid)
             emit_add_activity("failed", mangaid, reason_detail="MangaDex details fetch failed")
-            return {"status": "incomplete"}
+            return {"status": "incomplete", "reported": True}
 
     manga_name = manga.get("name", "Unknown")
     manga_year = manga.get("year") or "0000"
@@ -381,7 +421,7 @@ def add_mangadex(mangaid, imported=None, calledfrom=None, location=None, announc
 
     manga_dest = get_manga_destination()
     if manga_dest and not comlocation:
-        comlocation = _manga_series_folder(manga_dest, manga_name, manga_year)
+        comlocation = _manga_series_folder(manga_dest, manga_name, manga_year, manga.get("author"))
 
         if runtime.current().config.CREATE_FOLDERS:
             checkdirectory = directories.validateAndCreateDirectory(comlocation, True)
@@ -397,7 +437,6 @@ def add_mangadex(mangaid, imported=None, calledfrom=None, location=None, announc
         "ComicName": manga_name,
         "ComicSortName": sortname,
         "ComicYear": str(manga_year),
-        "Status": series_status if series_status != "Loading" else "Active",
         "ComicPublished": comic_published,
         "ComicPublisher": manga.get("author", "Unknown"),
         "Description": description[:4000] if description else None,
@@ -429,7 +468,8 @@ def add_mangadex(mangaid, imported=None, calledfrom=None, location=None, announc
     # Stored once the cover is here: from ComicImageURL on, an open page would
     # download the same cover a second time.
     cover_values = {column: comic_values.pop(column) for column in ("ComicImage", "ComicImageURL")}
-    db.upsert("comics", comic_values, controlValueDict)
+    db.upsert("comics", series_queries.without_unchanged(comic_values, dbmanga), controlValueDict)
+    series_queries.end_loading(mangaid)
     if announce and dbmanga is None:
         emit_add_activity("started", mangaid, comicname=manga_name)
 
@@ -488,16 +528,10 @@ def add_myanimelist(mangaid, imported=None, calledfrom=None, location=None, anno
         stmt = select(comics).where(comics.c.ComicID == mangaid)
         dbmanga = next((dict(row._mapping) for row in conn.execute(stmt)), None)
 
+    series_queries.status_before_loading(mangaid, dbmanga and dbmanga["Status"])
     if dbmanga is not None:
-        if dbmanga["Status"] == "Active":
-            series_status = "Active"
-        elif dbmanga["Status"] == "Paused":
-            series_status = "Paused"
-        else:
-            series_status = "Loading"
         comlocation = dbmanga["ComicLocation"]
     else:
-        series_status = "Loading"
         comlocation = location
 
     mangadex_uuid = None
@@ -512,7 +546,7 @@ def add_myanimelist(mangaid, imported=None, calledfrom=None, location=None, anno
                 controlValueDict,
             )
             emit_add_activity("failed", mangaid, reason_detail="MyAnimeList details fetch failed")
-            return {"status": "incomplete"}
+            return {"status": "incomplete", "reported": True}
         mangadex_uuid = mangadex.find_by_mal_id(
             mal_numeric_id,
             title_hint=manga.get("name"),
@@ -528,16 +562,15 @@ def add_myanimelist(mangaid, imported=None, calledfrom=None, location=None, anno
         if existing:
             return _refuse_duplicate_manga(mangaid, existing)
 
-    db.upsert("comics", {"Status": "Loading"}, controlValueDict)
+    series_queries.begin_loading(mangaid, dbmanga and dbmanga["Status"])
 
     if dbmanga is not None:
         manga = myanimelist.get_manga_details(mangaid)
         if not manga:
             logger.error("[MAL] Error fetching manga details for: %s" % mangaid)
-            restore_status = series_status if series_status != "Loading" else "Active"
-            db.upsert("comics", {"Status": restore_status}, controlValueDict)
+            series_queries.end_loading(mangaid)
             emit_add_activity("failed", mangaid, reason_detail="MyAnimeList details fetch failed")
-            return {"status": "incomplete"}
+            return {"status": "incomplete", "reported": True}
 
     manga_name = manga.get("name", "Unknown")
     manga_year = manga.get("year") or "0000"
@@ -554,7 +587,7 @@ def add_myanimelist(mangaid, imported=None, calledfrom=None, location=None, anno
 
     manga_dest = get_manga_destination()
     if manga_dest and not comlocation:
-        comlocation = _manga_series_folder(manga_dest, manga_name, manga_year)
+        comlocation = _manga_series_folder(manga_dest, manga_name, manga_year, manga.get("author"))
 
         if runtime.current().config.CREATE_FOLDERS:
             checkdirectory = directories.validateAndCreateDirectory(comlocation, True)
@@ -577,7 +610,6 @@ def add_myanimelist(mangaid, imported=None, calledfrom=None, location=None, anno
         "ComicName": manga_name,
         "ComicSortName": sortname,
         "ComicYear": str(manga_year),
-        "Status": series_status if series_status != "Loading" else "Active",
         "ComicPublished": comic_published,
         "ComicPublisher": manga.get("author", "Unknown"),
         "Description": description[:4000] if description else None,
@@ -609,7 +641,8 @@ def add_myanimelist(mangaid, imported=None, calledfrom=None, location=None, anno
     # Stored once the cover is here: from ComicImageURL on, an open page would
     # download the same cover a second time.
     cover_values = {column: comic_values.pop(column) for column in ("ComicImage", "ComicImageURL")}
-    db.upsert("comics", comic_values, controlValueDict)
+    db.upsert("comics", series_queries.without_unchanged(comic_values, dbmanga), controlValueDict)
+    series_queries.end_loading(mangaid)
     if announce and dbmanga is None:
         emit_add_activity("started", mangaid, comicname=manga_name)
 

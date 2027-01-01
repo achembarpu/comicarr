@@ -155,6 +155,10 @@ All eight stages have landed:
    from the payload alone: at `post_processing` it copies from the library
    file, at `moved` it only records `arc_destination`. The download is never
    re-processed for it.
+   The library copy itself is claimed with its `library_file` and
+   `library_size` just before the move. When a restart cut the run off after
+   the move, `recover` records that file for its issue (`record_placed_file`):
+   the download is gone, and a rescan may not read the issue from its name.
 7. Orchestration (landed). `comicarr/process.py` is deleted. The retry loop
    is `_post_process` in `app/downloads/postprocessing.py`: the folder is
    processed, a failed download goes to `FailedProcessor` unchanged, and a
@@ -175,7 +179,12 @@ All eight stages have landed:
    are the `rename` and `refresh_series` callables its caller passes. The tag
    is a direct download's grabbed issue. It no longer wins over a name that
    plainly shows another comic (`tag_contradiction`): such a download goes to
-   Needs you, and Import there files it anyway (`trust_tag`). The
+   Needs you, and Import there files it anyway (`trust_tag`). Other downloads
+   have no tag. There Import files the one file the operator named
+   (`file_chosen`), and gives it the issue's name. What the library's file of
+   an issue means for a new one is decided by `duplicate_filecheck` with
+   `app/downloads/library_file.py`, and `_replaceable` picks a name that loses
+   no other file. The
    pipeline does the rest in `process_download`, in the old order: arc-only
    files are placed first (`place_arc_only_matches`), then each snatched
    download (`process_snatched_match`), then the library matches

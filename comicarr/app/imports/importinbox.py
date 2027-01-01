@@ -30,10 +30,11 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from sqlalchemy import select
 
+from comicarr.app.common import series_kind
 from comicarr.app.common.filesystem import without_torrent_copies
 from comicarr.app.core import db, logger, runtime
 from comicarr.app.core.tables import comics
-from comicarr.app.imports.arriving import is_arriving
+from comicarr.app.imports.arriving import is_arriving, may_still_grow
 from comicarr.app.imports.scanutil import (
     COMIC_EXTENSIONS,
     differs_by_a_word,
@@ -237,6 +238,8 @@ def _load_library_series():
                 comics.c.ComicName,
                 comics.c.ComicSortName,
                 comics.c.ComicYear,
+                comics.c.ContentType,
+                comics.c.ContentKindSetBy,
                 comics.c.DynamicComicName.label("DynamicName"),
             )
             for row in conn.execute(stmt):
@@ -255,8 +258,16 @@ class _LibraryMatcher:
 
     def __init__(self, series_list):
         self._library = [(series, _series_titles(series), _series_year(series)) for series in series_list]
+        self._titled = {}
+        for series, titles, _ in self._library:
+            for title in titles:
+                self._titled.setdefault(title, []).append(series)
         self._best = {}
         self._lock = threading.Lock()
+
+    def titled(self, match_name):
+        """Every library series with exactly this title."""
+        return self._titled.get(normalize_title(match_name), [])
 
     def best(self, match_name, years):
         """``(series, score, tied ComicIDs)``; ``(None, 0.0, set())`` when nothing fits."""
@@ -296,15 +307,19 @@ def _match_group(group_key, group_info, series_list, matcher=None):
     group_name = group_info["group_name"]
     files = group_info["files"]
 
+    result["auto_imported"] += _file_what_was_left(files)
     pending_files = _files_pending_import(files)
     skipped = len(files) - len(pending_files)
     if skipped:
-        logger.fdebug("[IMPORT-INBOX] Skipping %d already-imported file(s) in group '%s'" % (skipped, group_name))
+        logger.fdebug(
+            "[IMPORT-INBOX] Skipping %d already-imported or ignored file(s) in group '%s'" % (skipped, group_name)
+        )
     if not pending_files:
         return result
 
     match_name, years = match_terms(group_name, pending_files)
-    best_match, best_score, tied_ids = (matcher or _LibraryMatcher(series_list)).best(match_name, years)
+    matcher = matcher or _LibraryMatcher(series_list)
+    best_match, best_score, tied_ids = matcher.best(match_name, years)
 
     from comicarr.app.imports import folder_memory
     from comicarr.app.manga.parse import folder_context
@@ -324,6 +339,15 @@ def _match_group(group_key, group_info, series_list, matcher=None):
         best_score = 1.0
         tied_ids = {remembered_series["ComicID"]}
         years = set()
+
+    misdated = set()
+    if remembered_series is None and years and getattr(runtime.current().config, "AUTO_IMPORT_ENABLED", True):
+        titled = matcher.titled(match_name)
+        if titled and (best_score < 1.0 or (len(titled) > 1 and not re.search(_YEAR_PATTERN, group_name or ""))):
+            dated, fitting = _series_by_issue_dates(titled, group_name, pending_files)
+            if dated is not None:
+                best_match, best_score, tied_ids, years = dated, 1.0, {dated["ComicID"]}, set()
+                misdated = set(pending_files) - fitting
 
     confidence = int(best_score * 100)
     context = folder_context(best_match, files)
@@ -358,13 +382,19 @@ def _match_group(group_key, group_info, series_list, matcher=None):
                     for candidate in selected_titles
                 )
             )
-            if identity_conflict or (issue_number and not get_issue_id(best_match["ComicID"], issue_number)):
+            if (
+                identity_conflict
+                or filepath in misdated
+                or (issue_number and not get_issue_id(best_match["ComicID"], issue_number))
+            ):
                 logger.info(
                     "[IMPORT-INBOX] Queuing %s for review: %s"
                     % (
                         os.path.basename(filepath),
                         "filename title is unsupported or conflicts with folder match"
                         if identity_conflict
+                        else "the filename does not name an issue of that year"
+                        if filepath in misdated
                         else "'%s' has no issue %s" % (best_match.get("ComicName", ""), issue_number),
                     )
                 )
@@ -374,10 +404,15 @@ def _match_group(group_key, group_info, series_list, matcher=None):
                     group_name,
                     best_match["ComicID"],
                     best_match.get("ComicName", ""),
-                    confidence,
+                    0 if filepath in misdated else confidence,
                     context,
                 )
                 result["queued_for_review"] += 1
+            elif may_still_grow(filepath):
+                logger.info(
+                    "[IMPORT-INBOX] %s does not have its end yet and waits for a later scan"
+                    % os.path.basename(filepath)
+                )
             else:
                 auto_files.append((filepath, issue_number))
         if not auto_files:
@@ -426,6 +461,60 @@ def match_terms(group_name, filepaths):
     return re.sub(_YEAR_PATTERN, "", group_name or "").strip(), years
 
 
+# In a bracket of a file name: a book, not the issue of that number.
+_BOOK = re.compile(
+    r"[(\[][^)\]]*\b(?:tpbs?|trades?|hc|hardcovers?|gn|graphic novels?|omnibus|collect\w*|deluxe|compendium"
+    r"|annuals?|specials?)\b",
+    re.I,
+)
+
+
+def _series_by_issue_dates(titled, group_name, files):
+    """The one of these series of one title whose issues are from the years the files name, and the files that fit.
+
+    A file usually carries the year of its issue, not the year its series
+    started: "Batman 050 (2018)" is Batman (2016), and Comicarr names files
+    that way too. Every file has to fit. In a folder with the start year, one
+    that is not read may be there, but none whose issue is from another year.
+    ``(None, set())`` when no series fits, or when more than one could.
+    """
+    from comicarr.app.imports.queries import issue_years
+    from comicarr.app.manga.parse import folder_context
+
+    if any(series_kind.is_manga(series) for series in titled):
+        return None, set()  # "005" can be a chapter or a volume, and chapters are dated by their upload.
+    started = set(re.findall(_YEAR_PATTERN, group_name or ""))
+    if started:
+        titled = [series for series in titled if {_series_year(series)} == started]
+
+    found = []
+    for series in titled:
+        context = folder_context(series, files)
+        titles = _series_titles(series)
+        fitting = set()
+        for filepath in files:
+            filename = os.path.basename(filepath)
+            named = set(re.findall(_YEAR_PATTERN, filename))
+            parsed = manga_parser.parse_manga_filename(filename, series_name=series.get("ComicName")) or {}
+            if (
+                parsed.get("volume_number") is not None
+                or normalize_title(parsed.get("series_name") or "") not in titles
+                or _BOOK.search(filename)
+            ):
+                continue
+            dated = issue_years(series["ComicID"], _series_issue_number(filepath, series, context))
+            if dated is None and not started:
+                return None, set()  # Its issue of this number has no date, so it could be the one.
+            if named and dated and not named <= dated:
+                fitting = set()
+                break
+            if (named and dated) or (started and named <= started):
+                fitting.add(filepath)
+        if fitting and (started or len(fitting) == len(files)):
+            found.append((series, fitting))
+    return found[0] if len(found) == 1 else (None, set())
+
+
 def score_series(match_name, years, series):
     """How well a library series fits a file group, 0.0 to 1.0.
 
@@ -464,12 +553,41 @@ def _filepath_to_impid(filepath):
 
 
 def _files_pending_import(files):
-    """Filter out files whose importresults row is already Imported."""
+    """Filter out files whose importresults row is already Imported, and files a person told to ignore."""
     from comicarr.app.imports.queries import get_import_rows
 
     rows = get_import_rows([_filepath_to_impid(filepath) for filepath in files])
-    imported = {row["impID"] for row in rows if str(row.get("Status") or "").strip().casefold() == "imported"}
-    return [filepath for filepath in files if _filepath_to_impid(filepath) not in imported]
+    done = {
+        row["impID"]
+        for row in rows
+        if str(row.get("Status") or "").strip().casefold() == "imported" or row.get("IgnoreFile") == 1
+    }
+    return [filepath for filepath in files if _filepath_to_impid(filepath) not in done]
+
+
+def _file_what_was_left(files):
+    """Place files in the library that were imported while matched files stayed in the import folder.
+
+    Does nothing until the person chooses to have files placed. Returns how many
+    were placed. One that cannot be placed waits on the Import page like any other.
+    """
+    from comicarr.app.common import placement
+    from comicarr.app.imports.queries import get_left_in_place, wait_again
+
+    config = runtime.current().config
+    if not getattr(config, "IMP_MOVE", False):
+        return 0
+    filed = 0
+    rows = get_left_in_place(
+        [_filepath_to_impid(filepath) for filepath in files], moving=placement.imports_are_moved(config)
+    )
+    for row in rows:
+        series = {"ComicID": row["ComicID"], "ComicName": row["ComicName"]}
+        wait_again(row["impID"])
+        filed += _finalize_auto_import_group(
+            [row["ComicLocation"]], series, row["MatchConfidence"] or 100, issue_id=row["IssueID"]
+        )
+    return filed
 
 
 def _series_issue_number(filepath, series, context):
@@ -511,7 +629,7 @@ def _pending_auto_import_record(filepath, series, confidence, issue_number):
     logger.fdebug("[IMPORT-INBOX] Auto-match pending finalization: %s -> %s" % (filename, series.get("ComicName", "")))
 
 
-def _finalize_auto_import_group(files, series, confidence):
+def _finalize_auto_import_group(files, series, confidence, issue_id=None):
     """Move and register auto-matched inbox files through the finalization seam."""
     from types import SimpleNamespace
 
@@ -529,6 +647,7 @@ def _finalize_auto_import_group(files, series, confidence):
             imp_ids,
             series["ComicID"],
             series_name=series.get("ComicName"),
+            fallback_issue_id=issue_id,
             match_source="inbox-auto",
             match_confidence=confidence,
         )

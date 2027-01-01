@@ -6,7 +6,8 @@ import {
   type UseQueryResult,
   type UseMutationResult,
 } from "@tanstack/react-query";
-import { apiGetWithTimeout, apiRequest } from "@/lib/api";
+import { ApiError, apiGetWithTimeout, apiRequest } from "@/lib/api";
+import { todayParam } from "@/lib/releaseWeek";
 import type {
   ForceSearchResult,
   WantedIssue,
@@ -160,6 +161,29 @@ export async function applySequentially(
   return result;
 }
 
+const PROGRESS_POLL_MS = 15_000;
+const FIRST_PROGRESS_MS = 2_000;
+
+/**
+ * While something of the week is downloading, read the week again so that the
+ * percentage moves. The server asks the download client in the background, so
+ * the first answer has no percentage yet and the second look comes soon.
+ */
+export function progressInterval({
+  data,
+  dataUpdateCount,
+}: {
+  data?: UpcomingIssue[];
+  dataUpdateCount: number;
+}): number | false {
+  const running = (data ?? []).filter(
+    ({ download }) => download?.phase === "downloading",
+  );
+  if (running.length === 0) return false;
+  const unknown = running.every(({ download }) => download?.percent == null);
+  return unknown && dataUpdateCount < 2 ? FIRST_PROGRESS_MS : PROGRESS_POLL_MS;
+}
+
 export function useUpcoming(
   includeDownloaded = false,
   week: { week: string; year: string } | null = null,
@@ -180,11 +204,12 @@ export function useUpcoming(
     ],
     queryFn: ({ signal }) =>
       apiGetWithTimeout<UpcomingIssue[]>(
-        `/api/upcoming${query ? `?${query}` : ""}`,
+        `/api/upcoming?${query ? `${query}&` : ""}${todayParam()}`,
         30_000,
         signal,
       ),
     staleTime: 2 * 60 * 1000, // 2 minutes (more frequent than series)
+    refetchInterval: ({ state }) => progressInterval(state),
   });
 }
 
@@ -273,7 +298,14 @@ export function useSearchWantedIssue(): UseMutationResult<
       const preview = await apiRequest<WantedSearchPreview>(
         "GET",
         `/api/series/issues/${issueId}/search-preview`,
-      );
+      ).catch((err: unknown) => {
+        if (err instanceof ApiError && err.body?.status === "series_paused") {
+          throw new Error(
+            t`This series is paused. Resume it to search for this issue.`,
+          );
+        }
+        throw err;
+      });
       return apiRequest<SearchMissingResult>(
         "POST",
         `/api/series/issues/${issueId}/search`,

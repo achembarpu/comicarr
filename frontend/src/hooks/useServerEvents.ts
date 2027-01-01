@@ -1,4 +1,4 @@
-import { t } from "@lingui/core/macro";
+import { ph, t } from "@lingui/core/macro";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient, type Query } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/toast";
@@ -37,6 +37,13 @@ import {
 } from "@/lib/activityLive";
 import { createPacedRefresh } from "@/lib/pacedRefresh";
 import { createRefetchChanged } from "@/lib/refetchChanged";
+import {
+  checkSeriesAdds,
+  getLastAttempt,
+  noteToldFailure,
+  settleSeriesAdd,
+  type SeriesAdd,
+} from "@/lib/seriesAdds";
 
 export type { LiveConnectionState };
 
@@ -60,6 +67,18 @@ export const PROLONGED_LOSS_MS = 60_000;
  */
 export const HIDDEN_RELEASE_MS = 5_000;
 
+/** At most one sign-in check in this time, however many requests fail. */
+export const SIGN_IN_CHECK_MS = 5_000;
+
+/**
+ * How long a page must be open before it is loaded again for a proxy. Until
+ * then a rate limit may still refuse the many requests of a page load.
+ */
+export const PROXY_RELOAD_MS = 30_000;
+
+/** Until the user closes it. */
+const SIGNED_OUT_TOAST_MS = 24 * 60 * 60 * 1000;
+
 const AI_INVALIDATION_KEYS = [
   ["ai", "activity"],
   ["ai", "status"],
@@ -79,6 +98,16 @@ function isChangeable({ queryKey: [root, id, part] }: Query): boolean {
   if (root === "storyArcs") return part !== ARC_MISSING;
   return root === "wanted" || root === "issue-detail" || root === "upcoming";
 }
+
+/** Asks without following a redirect to a sign-in page. */
+const ask = (path: string) => fetch(path, { redirect: "manual" });
+
+/**
+ * True for a sign-in proxy that stands in front of Comicarr and wants a new
+ * sign-in. Comicarr itself never answers a page or the session check like this.
+ */
+const isTurnedAway = ({ type, status }: Response) =>
+  type === "opaqueredirect" || status === 401 || status === 403;
 
 async function readTimeline(limit: number): Promise<TimelineEvent[]> {
   const page = await apiRequest<TimelinePage>(
@@ -107,7 +136,7 @@ type UseServerEventsReturn = {
  */
 export function useServerEvents(enabled = true): UseServerEventsReturn {
   const queryClient = useQueryClient();
-  const { addToast } = useToast();
+  const { addToast, removeToast } = useToast();
   const [isConnected, setIsConnected] = useState(false);
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [connectionLost, setConnectionLost] = useState(false);
@@ -150,7 +179,10 @@ export function useServerEvents(enabled = true): UseServerEventsReturn {
     const pendingIssuePages = new Map<string, readonly unknown[]>();
     const paced = createPacedRefresh();
     const refetch = createRefetchChanged(queryClient);
+    const startedAt = Date.now();
+    let checkedAt = 0;
     let sentToLogin = false;
+    let signedOutToast: string | null = null;
     let typedOn = "";
     let hiddenAt = Date.now();
     let troubleToasts = 0;
@@ -158,6 +190,14 @@ export function useServerEvents(enabled = true): UseServerEventsReturn {
     const toastTrouble = ({ title, description }: TroubleToast) => {
       troubleToasts += 1;
       addToast({ type: "error", title, description });
+    };
+
+    const toastFailedAdd = ({ name }: SeriesAdd) => {
+      addToast({
+        type: "error",
+        title: t`Failed to Add Series`,
+        description: t`Couldn't add ${ph({ label: name })}`,
+      });
     };
 
     /** Refetch the library lists alone: `exact` spares open series pages. */
@@ -215,8 +255,12 @@ export function useServerEvents(enabled = true): UseServerEventsReturn {
       }
     };
 
-    /** What an event changes outside the activity surfaces, live or missed. */
-    const applyEvent = (event: TimelineEvent) => {
+    /**
+     * What an event changes outside the activity surfaces, live or missed.
+     * Returns whether the user knows from here, or from before, that an add
+     * from the Search page failed.
+     */
+    const applyEvent = (event: TimelineEvent, lastAttempt?: number) => {
       for (const queryKey of collateralKeys(event)) {
         pendingCollateral.set(queryKey.join("/"), queryKey);
       }
@@ -239,9 +283,12 @@ export function useServerEvents(enabled = true): UseServerEventsReturn {
         }
       }
       const detail = comicAddedDetail(event);
-      if (detail) {
-        window.dispatchEvent(new CustomEvent("comic-added", { detail }));
-      }
+      if (!detail) return false;
+      // Discover waits for the end of its own add, however late that comes.
+      window.dispatchEvent(new CustomEvent("comic-added", { detail }));
+      const { failed, isKnown } = settleSeriesAdd(event, lastAttempt);
+      if (failed) toastFailedAdd(failed);
+      return isKnown;
     };
 
     /**
@@ -267,6 +314,7 @@ export function useServerEvents(enabled = true): UseServerEventsReturn {
      */
     const catchUp = async () => {
       const since = lastEventIdRef.current;
+      const lastAttempt = getLastAttempt();
       // Read before the refetched attention count can arm the latch.
       const latch = latchRef.current;
       const toastsBefore = troubleToasts;
@@ -279,7 +327,11 @@ export function useServerEvents(enabled = true): UseServerEventsReturn {
         lastEventIdRef.current = recent[0].event_id;
       }
       const { events, complete } = eventsSince(recent, since);
-      events.forEach(applyEvent);
+      const toldIds = new Set(
+        events
+          .filter((event) => applyEvent(event, lastAttempt))
+          .map((event) => event.subject_id),
+      );
       if (complete) {
         flushCollateral();
         rereadPages();
@@ -304,12 +356,20 @@ export function useServerEvents(enabled = true): UseServerEventsReturn {
           state.status === "error" && isUnreachableError(state.error),
       });
 
-      const trouble = openTrouble(events);
+      const trouble = openTrouble(
+        events.filter(
+          (event) =>
+            event.activity !== "add" ||
+            event.subject_type !== "series" ||
+            !toldIds.has(event.subject_id),
+        ),
+      );
       if (!trouble || troubleToasts !== toastsBefore) return;
       const { latch: next, toast } = latchOnEvent(latch, trouble, Date.now());
       if (!toast) return;
       latchRef.current = next;
       toastTrouble(toast);
+      if (trouble.activity === "add") noteToldFailure(trouble.subject_id);
     };
 
     /**
@@ -342,20 +402,42 @@ export function useServerEvents(enabled = true): UseServerEventsReturn {
       return delay;
     };
 
-    /** Without a session the page would stay as it was and say nothing. */
-    const leaveIfSignedOut = async (stream: EventSource) => {
+    /**
+     * Without a session the page would stay as it was and say nothing. Loading
+     * it again leads to the sign-in page, and from there back to this page.
+     */
+    const leaveIfSignedOut = async () => {
       try {
-        const response = await fetch("/api/auth/check-session");
-        if (!response.ok) return;
-        const { authenticated } = await response.json();
-        if (authenticated !== false || !isMounted) return;
+        const response = await ask("/api/auth/check-session");
+        if (isTurnedAway(response)) {
+          if (Date.now() - startedAt < PROXY_RELOAD_MS) return;
+          // A proxy that lets the page through would only show it again.
+          if (!isTurnedAway(await ask(window.location.pathname))) return;
+        } else {
+          if (!response.ok) return;
+          const { authenticated } = await response.json();
+          if (authenticated === true && signedOutToast !== null) {
+            removeToast(signedOutToast);
+            signedOutToast = null;
+          }
+          if (authenticated !== false) return;
+        }
+        if (!isMounted) return;
         // What the user typed on this page would be lost.
-        if (typedOn === window.location.pathname) return;
+        if (typedOn === window.location.pathname) {
+          signedOutToast ??= addToast({
+            type: "error",
+            title: t`You are signed out`,
+            description: t`This page stays open so that you do not lose what you entered. Sign in to Comicarr in another tab, then go on here.`,
+            duration: SIGNED_OUT_TOAST_MS,
+          });
+          return;
+        }
         // Once: a page with unsaved settings makes the browser ask first.
         if (sentToLogin) return;
         sentToLogin = true;
-        stream.close();
-        window.location.href = "/login";
+        eventSourceRef.current?.close();
+        window.location.reload();
       } catch {
         // Not an answer from Comicarr.
       }
@@ -392,8 +474,10 @@ export function useServerEvents(enabled = true): UseServerEventsReturn {
         if (needsCatchUpRef.current) {
           void catchUp();
 
-          void leaveIfSignedOut(evtSource);
+          void leaveIfSignedOut();
         }
+        // An add may have finished without a stream.
+        checkSeriesAdds((add) => isMounted && toastFailedAdd(add));
 
         needsCatchUpRef.current = true;
         reconnectDelayRef.current = 1000;
@@ -408,13 +492,13 @@ export function useServerEvents(enabled = true): UseServerEventsReturn {
         if (!isMounted) return;
         const delay = reconnectLater();
         if (!refused) return;
+        void leaveIfSignedOut();
         void checkHealth().then((up) => {
           if (!up || eventSourceRef.current !== evtSource) return;
           reconnectDelayRef.current = Math.min(
             delay * 2,
             REFUSED_RECONNECT_DELAY_MS,
           );
-          void leaveIfSignedOut(evtSource);
         });
       };
 
@@ -423,7 +507,7 @@ export function useServerEvents(enabled = true): UseServerEventsReturn {
         if (!event) return;
 
         lastEventIdRef.current = event.event_id;
-        applyEvent(event);
+        const isReported = applyEvent(event);
         scheduleActivityInvalidation();
 
         const { latch, toast } = latchOnEvent(
@@ -432,7 +516,10 @@ export function useServerEvents(enabled = true): UseServerEventsReturn {
           Date.now(),
         );
         latchRef.current = latch;
-        if (toast) toastTrouble(toast);
+        // One message for one failure.
+        if (!toast || isReported) return;
+        toastTrouble(toast);
+        if (event.activity === "add") noteToldFailure(event.subject_id);
       });
 
       evtSource.addEventListener("ai_activity", (e: MessageEvent) => {
@@ -471,6 +558,15 @@ export function useServerEvents(enabled = true): UseServerEventsReturn {
       });
     };
 
+    // An open stream stays open when the session ends. What shows it then is a
+    // request that fails, and every page asks for something each half minute.
+    const stopWatching = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated" || event.action.type !== "error") return;
+      if (Date.now() - checkedAt < SIGN_IN_CHECK_MS) return;
+      checkedAt = Date.now();
+      void leaveIfSignedOut();
+    });
+
     const onInput = () => {
       typedOn = window.location.pathname;
     };
@@ -482,6 +578,8 @@ export function useServerEvents(enabled = true): UseServerEventsReturn {
      */
     const retryIfDisconnected = () => {
       if (!isMounted || document.hidden) return;
+      // The user may come from the tab where they signed in.
+      if (signedOutToast !== null) void leaveIfSignedOut();
       const current = eventSourceRef.current;
       if (current && current.readyState !== EventSource.CLOSED) return;
       reconnectDelayRef.current = 1000;
@@ -543,6 +641,7 @@ export function useServerEvents(enabled = true): UseServerEventsReturn {
 
     return () => {
       isMounted = false;
+      stopWatching();
 
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("focus", retryIfDisconnected);
@@ -568,7 +667,7 @@ export function useServerEvents(enabled = true): UseServerEventsReturn {
         eventSourceRef.current = null;
       }
     };
-  }, [enabled, queryClient, addToast]);
+  }, [enabled, queryClient, addToast, removeToast]);
 
   const live: LiveConnectionState = connectionLost
     ? "lost"

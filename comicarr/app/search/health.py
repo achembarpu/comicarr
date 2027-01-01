@@ -16,7 +16,7 @@ import re
 import time
 from dataclasses import replace
 
-from comicarr.app.core import db, runtime
+from comicarr.app.core import db, logger, runtime
 from comicarr.app.core.db import get_engine
 from comicarr.app.search import prowlarr, queries
 from comicarr.app.search.provider_config import provider_enabled
@@ -116,14 +116,14 @@ def _downstream_readiness(config, route):
             return (
                 "sabnzbd",
                 bool(getattr(config, "SAB_HOST", None) and getattr(config, "SAB_APIKEY", None)),
-                not post_processing or _path_ready(getattr(config, "SAB_DIRECTORY", None)),
+                not post_processing or _usenet_pickup_ready(config, getattr(config, "SAB_DIRECTORY", None)),
                 True,
             )
         if downloader == 1:
             return (
                 "nzbget",
                 bool(getattr(config, "NZBGET_HOST", None)),
-                not post_processing or _path_ready(getattr(config, "NZBGET_DIRECTORY", None)),
+                not post_processing or _usenet_pickup_ready(config, getattr(config, "NZBGET_DIRECTORY", None)),
                 True,
             )
         if downloader == 2:
@@ -175,6 +175,39 @@ def _torrent_pickup_ready(config, client_save_path):
     return None
 
 
+def _usenet_pickup_ready(config, client_folder):
+    """The same for SABnzbd and NZBGet, whose folder settings are optional or a path on the client's side.
+
+    Without a client folder that exists here, nothing would ever import the
+    download when Comicarr neither scans a folder nor asks the client.
+    """
+    if _path_ready(client_folder):
+        return True
+    if not _imports_finished(config, "nzb"):
+        return False
+    return _torrent_pickup_ready(config, None)
+
+
+def _imports_finished(config, route):
+    """False when nothing in Comicarr would import a finished download. None for direct downloads."""
+    if route == "ddl":
+        return None
+    if route == "torrent":
+        asks_client = getattr(config, "LOCAL_TORRENT_PP", False) or getattr(config, "AUTO_SNATCH", False)
+    else:
+        downloader = int(getattr(config, "NZB_DOWNLOADER", 3) or 0)
+        keys = {0: "SAB_CLIENT_POST_PROCESSING", 1: "NZBGET_CLIENT_POST_PROCESSING"}
+        asks_client = downloader in keys and getattr(config, keys[downloader], False)
+    # Whoever turned post-processing off does not expect an import.
+    return bool(asks_client or not getattr(config, "POST_PROCESSING", False) or _scans_folder(config))
+
+
+def _scans_folder(config):
+    from comicarr.app.downloads.pp_commands import monitored_folders
+
+    return bool(monitored_folders(config)) and int(getattr(config, "DOWNLOAD_SCAN_INTERVAL", 5) or 0) > 0
+
+
 def _setting_text(value):
     return isinstance(value, str) and value.strip() not in ("", "None")
 
@@ -198,6 +231,17 @@ def _route_enabled(config, route):
     return bool(
         getattr(config, "ENABLE_TORRENT_SEARCH", False) and getattr(config, "ENABLE_TORRENTS", False) and providers
     )
+
+
+def _torrent_search_off(config):
+    """A torrent client is on and torrent indexers are set up, but the switch that asks them is off.
+
+    Prowlarr counts only when it is not asked at all: searching just its Usenet side is a choice.
+    """
+    if getattr(config, "ENABLE_TORRENT_SEARCH", False) or not getattr(config, "ENABLE_TORRENTS", False):
+        return False
+    torznab = getattr(config, "ENABLE_TORZNAB", False) and _enabled_extra(getattr(config, "EXTRA_TORZNABS", None))
+    return bool(torznab or (prowlarr.configured(config) and not prowlarr.usenet_enabled(config)))
 
 
 def search_providers_available(config):
@@ -276,8 +320,11 @@ def build_route_readiness(
             )
         enabled = _route_enabled(config, route)
         client, client_ready, path_ready, restart_safe = _downstream_readiness(config, route)
-        # None means Comicarr cannot tell, which does not block the route.
-        downstream_ready = client_ready and path_ready is not False
+        # None means Comicarr cannot tell, which does not block the route. Nor does a Folder Monitor folder
+        # that is missing for now: a finished Usenet download waits in the client's own folder, is imported
+        # when the folder is back, and is under Needs you after some hours if it never comes.
+        path_blocked = path_ready is False and not (client in ("sabnzbd", "nzbget") and _scans_folder(config))
+        downstream_ready = client_ready and not path_blocked
         route_blocks = []
         route_names = {name.lower() for name in names[route]}
         for site_key, site in active_blocks.items():
@@ -317,7 +364,7 @@ def build_route_readiness(
             reason = "unsupported_restart_correlation"
         elif not client_ready:
             reason = "client_not_ready"
-        elif path_ready is False:
+        elif path_blocked:
             reason = "path_not_ready"
         elif all_blocked:
             reason = "providers_temporarily_blocked"
@@ -325,6 +372,10 @@ def build_route_readiness(
             reason = "ready"
         attempts = [timestamp for row in route_stats if (timestamp := _timestamp(row.get("lastrun"))) is not None]
         latest_attempt = max(attempts) if attempts else None
+        last_error = history.get("last_error")
+        if _is_getcomics(last_error) and "DDL(GetComics)" not in {item["name"] for item in diagnostics}:
+            # Switched off since: nobody asks it again, so nothing would take this back.
+            last_error = None
         last_failure = _timestamp(history.get("last_failure_timestamp"))
         last_success = _timestamp(history.get("last_success_timestamp"))
         if latest_attempt is not None and (last_failure is None or latest_attempt >= last_failure):
@@ -341,6 +392,8 @@ def build_route_readiness(
             "downstream": client,
             "client_ready": client_ready,
             "path_ready": path_ready,
+            "imports_finished": _imports_finished(config, route),
+            "search_off": route == "torrent" and _torrent_search_off(config),
             "downstream_ready": downstream_ready,
             "restart_safe": restart_safe,
             "ready": ready,
@@ -350,7 +403,7 @@ def build_route_readiness(
             else _timestamp(history.get("prev_run_timestamp")),
             "last_success": last_success,
             "last_failure": last_failure,
-            "last_error": _sanitize(history.get("last_error")),
+            "last_error": _sanitize(last_error),
             "configured_provider_count": configured_provider_count,
             "executable_provider_count": sum(1 for item in diagnostics if enabled and not item["blocked"]),
             "attempted_provider_count": sum(1 for item in diagnostics if item["attempted"]),
@@ -449,6 +502,26 @@ def clear_route_block(route, *, engine=None):
     )
 
 
+def note_getcomics_answer(reason):
+    """Show on the health page why GetComics gave no answer, or take that back when *reason* is None.
+
+    The route stays open: this only tells, and no search waits for it.
+    """
+    try:
+        rows = queries.get_health_history_rows(get_engine(), ROUTE_PREFIX + "ddl")
+        told = any(_is_getcomics(row.get("last_error")) for row in rows)
+        if reason:
+            record_route_outcome("ddl", success=False, error=reason)
+        elif told:
+            clear_route_block("ddl")
+    except Exception as e:
+        logger.fdebug("[SEARCH] Unable to note whether GetComics answered: %s" % e)
+
+
+def _is_getcomics(error):
+    return "getcomics" in str(error or "").lower()
+
+
 def record_worker_heartbeat(worker, *, state, error=None, timestamp=None, engine=None):
     """Persist a bounded worker heartbeat so restarts do not erase the last outcome."""
     engine = engine or get_engine()
@@ -521,6 +594,15 @@ def get_maintenance_health(engine=None):
         }
 
 
+def _waits_for_folder(config, routes):
+    from comicarr.app.downloads.left_behind import waits_for_a_folder
+
+    try:
+        return waits_for_a_folder(config, routes)
+    except Exception:
+        return False
+
+
 def get_search_health(config, *, engine=None, provider_blocklist=None, routes_only=False):
     """Read live route readiness and, by default, all diagnostic summaries."""
     engine = engine or get_engine()
@@ -575,9 +657,11 @@ def get_search_health(config, *, engine=None, provider_blocklist=None, routes_on
         "providers": provider_stats,
         "routes": routes,
         "viable_route": has_viable_route(routes),
+        "waits_for_folder": _waits_for_folder(config, routes),
         "acquisition": acquisition,
         "workers": workers,
         "maintenance": maintenance,
+        "missing_libraries": sorted(runtime.current().missing_libraries),
         "blocked_producer_count": sum(
             item.get("deferred", 0) for item in acquisition.values() if isinstance(item, dict)
         ),

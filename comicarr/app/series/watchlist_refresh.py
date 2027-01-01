@@ -44,6 +44,7 @@ from comicarr.app.metadata import cv, rate_limiter, series_metadata
 from comicarr.app.series import add, rescan
 from comicarr.app.series import queries as series_queries
 from comicarr.app.series import service as series_service
+from comicarr.app.series.new_issues import listed_late
 
 # How often, and for how many seconds, a refresh waits when ComicVine's hourly
 # limit is reached. Together a little over that hour.
@@ -53,6 +54,9 @@ LIMIT_TRIES = 7
 # Seconds between the end of one queued refresh and the start of the next, so a
 # batch does not press on ComicVine or MangaDex.
 REFRESH_GAP = 3
+
+# A refresh that began this often is not kept again when the database fails.
+KEEP_THROUGH_OUTAGES = 5
 
 
 def _explicit_intent(row):
@@ -136,6 +140,7 @@ def run_refresh_queue(queue, ledger=None, maintenance=None):
         run_id = None
         comicid = None
         refreshing = False
+        begun = 0
         try:
             if item == "exit":
                 break
@@ -161,6 +166,7 @@ def run_refresh_queue(queue, ledger=None, maintenance=None):
                     continue
                 if ledger_item["state"] == ItemOutcome.RUNNING.value:
                     continue
+                begun = ledger_item.get("attempt_count") or 0
 
             if r_mode is None and runtime.current().import_lock:
                 queue.put(item)
@@ -223,14 +229,18 @@ def run_refresh_queue(queue, ledger=None, maintenance=None):
                     refreshing = True
                     refresh_series_list([comicid], calledfrom="refresh")
             if command_ledger and run_id:
-                command_ledger.record_outcome(run_id, "series", comicid, ItemOutcome.SUCCEEDED)
+                done = partial(command_ledger.record_outcome, run_id, "series", comicid, ItemOutcome.SUCCEEDED)
+                if not db.keep_trying(done, "The refresh queue"):
+                    break
         except Exception as e:
             if isinstance(e, MaintenanceBlocked):
-                requeued = None
                 if command_ledger and run_id and comicid is not None:
-                    requeued = command_ledger.record_requeue(run_id, "series", comicid, reason=str(e))
+                    # Without an answer from the database the gate counts as closed too.
+                    record = partial(command_ledger.record_requeue, run_id, "series", comicid, reason=str(e))
+                    if not db.keep_trying(record, "The refresh queue"):
+                        break
                 queue.put(item)
-                time.sleep(maintenance_retry_delay((requeued or {}).get("attempt_count", 1)))
+                time.sleep(maintenance_retry_delay(begun + 1))
                 continue
             if isinstance(e, RefreshFailed) and cv.limit_reached_since(started):
                 tries = values.get("limit_tries", 0) + 1
@@ -246,7 +256,19 @@ def run_refresh_queue(queue, ledger=None, maintenance=None):
                         break
                     continue
             if command_ledger and run_id and comicid is not None:
-                command_ledger.record_outcome(run_id, "series", comicid, ItemOutcome.FAILED, reason=str(e))
+                keep = begun < KEEP_THROUGH_OUTAGES and db.is_unavailable(e)
+                item_id = (run_id, "series", comicid)
+                if keep:
+                    record = partial(command_ledger.record_requeue, *item_id, reason="database unavailable")
+                else:
+                    record = partial(command_ledger.record_outcome, *item_id, ItemOutcome.FAILED, reason=str(e))
+                if not db.keep_trying(record, "The refresh queue"):
+                    # The ledger still has it as open and queues it again at the next start.
+                    break
+                if keep:
+                    logger.warn("[MASS-REFRESH] The database failed during the refresh of %s: %s" % (comicid, e))
+                    queue.put(item)
+                    continue
             logger.error(
                 "[MASS-REFRESH] Refresh command for %s failed; continuing worker: %s\n%s"
                 % (comicid, e, traceback.format_exc())
@@ -369,6 +391,8 @@ def _replace_issue_rows(conn, ComicID, chkstatus, iss_list, lastupdated, pause_s
 
                     intent = _explicit_intent(issue)
                     if intent is None and all([issuenew["Status"] is None, issue["Status"] == "Skipped"]):
+                        # It is Skipped because it had no date, which ComicVine may have added now.
+                        undated = {issue["ReleaseDate"], issue["IssueDate"]} <= {None, "0000-00-00"}
                         if issuenew["ReleaseDate"] == "0000-00-00":
                             dk = re.sub("-", "", issue["IssueDate"]).strip()
                         else:
@@ -397,7 +421,8 @@ def _replace_issue_rows(conn, ComicID, chkstatus, iss_list, lastupdated, pause_s
                                     newVAL = {"Status": "Wanted"}
                                 elif all(
                                     [
-                                        int(re.sub("-", "", lastupdated).strip()) < int(dk),
+                                        int(re.sub("-", "", lastupdated).strip()) < int(dk)
+                                        or (undated and listed_late(ComicID, dk, conn)),
                                         runtime.current().config.AUTOWANT_UPCOMING is True,
                                     ]
                                 ):
@@ -697,6 +722,9 @@ def refresh_series_list(ComicIDList=None, calledfrom=None, sched=False):
                     )
                     if chkstatus["status"] != "complete":
                         return _give_up(calledfrom, ComicID, ComicName, dspyear)
+                    if "series_status" in chkstatus:
+                        # It may have been paused or resumed while ComicVine answered.
+                        pause_status = chkstatus["series_status"] == "Paused"
 
                     icount = db.run_transaction(
                         partial(
@@ -755,7 +783,7 @@ def refresh_series_list(ComicIDList=None, calledfrom=None, sched=False):
                                     newstatus = "Wanted"
                                 elif all(
                                     [
-                                        int(re.sub("-", "", lastupdated).strip()) < int(dk),
+                                        int(re.sub("-", "", lastupdated).strip()) < int(dk) or listed_late(ComicID, dk),
                                         runtime.current().config.AUTOWANT_UPCOMING is True,
                                     ]
                                 ):
@@ -898,7 +926,10 @@ def _utc_text(value):
 
 
 def _updater_failed(message):
-    """End a run of the DB Updater that got no answer. The next one asks for the same changes."""
+    """End a run of the DB Updater that got no answer, and return what tells the scheduler so.
+
+    The next run asks for the same changes.
+    """
     logger.warn("[BACKFILL-UPDATE] %s Deferring backfill job until next db update scheduled run time." % message)
     runtime.current().db_backfill = False
     job_history.job_management(
@@ -909,6 +940,7 @@ def _updater_failed(message):
         failure_message=message,
     )
     runtime.current().updater_status = "Waiting"
+    return job_history.FAILED
 
 
 def run_scheduled_refresh(calledfrom=None, sched=False):
@@ -923,6 +955,8 @@ def run_scheduled_refresh(calledfrom=None, sched=False):
             jobhistory.c.last_run_completed,
             jobhistory.c.last_date,
             jobhistory.c.prev_run_timestamp,
+            jobhistory.c.last_success_timestamp,
+            jobhistory.c.last_failure_timestamp,
         ).where(jobhistory.c.JobName == "DB Updater")
     )
 
@@ -930,7 +964,8 @@ def run_scheduled_refresh(calledfrom=None, sched=False):
     if chk_time:
         last_run = _stored_epoch(chk_time["last_date"])
         last_date = _utc_text(chk_time["prev_run_datetime"])
-        last_runtimestamp = chk_time["prev_run_timestamp"]
+        if (chk_time["last_failure_timestamp"] or 0) <= (chk_time["last_success_timestamp"] or 0):
+            last_runtimestamp = chk_time["prev_run_timestamp"]
     elif runtime.current().db_backfill is True:
         ld = datetime.datetime.today()
         lastrun = ld - datetime.timedelta(weeks=runtime.current().config.BACKFILL_LENGTH)
@@ -962,7 +997,7 @@ def run_scheduled_refresh(calledfrom=None, sched=False):
         logger.error("[BACKFILL-UPDATE] %s" % traceback.format_exc())
         return _updater_failed("The changes could not be read: %s." % type(e).__name__)
     if not update_list:
-        return _updater_failed("CV is having problems atm.")
+        return _updater_failed("ComicVine gave no usable answer. The server log has the reason.")
 
     if update_list["count"] == 0:
         logger.info("[BACKFILL-UPDATE] Nothing new has been posted to any series in your watchlist")

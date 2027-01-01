@@ -190,6 +190,8 @@ def test_usenet_results_are_kept_only_for_the_usenet_side():
     assert [entry["title"] for entry in entries] == ["Example Series 002 (2024) (digital)"]
     assert entries[0]["link"].startswith("http://prowlarr.test:9696/7/download?")
     assert entries[0]["length"] == "41943040"
+    # Prowlarr's date is the day of the post, which decides about posts of older comics.
+    assert entries[0]["newznab"] == {"usenetdate": entries[0]["pubdate"]}
     torrents = prowlarr.entries_from_response(json.dumps(USENET_RESULTS), prowlarr.TORRENT)
     assert [entry["title"] for entry in torrents] == ["Example Series 002 (2024) (torrent)"]
 
@@ -318,7 +320,7 @@ def test_search_asks_prowlarr_once_and_evaluates_its_torrent_results(prowlarr_en
 
     assert prowlarr_env.calls == [
         "http://prowlarr.test:9696/api/v1/search?type=search&limit=100&query=example%20series%20002"
-        "&categories=7030&categories=7010&apikey=key"
+        "&indexerIds=-2&categories=7030&categories=7010&apikey=key"
     ]
     assert [entry["title"] for entry in prowlarr_env.evaluated[0]] == [
         "Example Series 002 (2024)",
@@ -356,7 +358,7 @@ def test_search_asks_prowlarr_for_usenet_results_and_evaluates_only_those(prowla
 
     assert prowlarr_env.calls == [
         "http://prowlarr.test:9696/api/v1/search?type=search&limit=100&query=example%20series%20002"
-        "&categories=7030&categories=7010&apikey=key"
+        "&indexerIds=-1&categories=7030&categories=7010&apikey=key"
     ]
     assert [entry["title"] for entry in prowlarr_env.evaluated[0]] == ["Example Series 002 (2024) (digital)"]
 
@@ -391,6 +393,23 @@ def test_an_unreadable_prowlarr_answer_is_reported_not_evaluated(prowlarr_env, m
     assert result["status"] is False
     assert prowlarr_env.evaluated == []
     assert failures and failures[0][1] == "request_error"
+
+
+@pytest.mark.parametrize(
+    ("message", "failures"),
+    [("Search failed due to all selected indexers being unavailable", 0), ("Something else", 1)],
+)
+def test_no_indexer_of_the_kind_is_no_result_and_not_a_failure(prowlarr_env, monkeypatch, message, failures):
+    """Prowlarr answers HTTP 400 when both kinds are on and it has indexers of one kind only."""
+    reported = []
+    monkeypatch.setattr(search.progress, "report_provider_failure", lambda *args: reported.append(args))
+    prowlarr_env.responses.update(status=400, body=json.dumps({"message": message}).encode())
+
+    result = _run(prowlarr.provider_entry(_config()))
+
+    assert result["status"] is False
+    assert len(reported) == failures
+    assert bool(result.get("provider_failed")) == bool(failures)
 
 
 @pytest.fixture(autouse=True)

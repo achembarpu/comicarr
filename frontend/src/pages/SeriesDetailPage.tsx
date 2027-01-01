@@ -1,7 +1,7 @@
 import { ph, plural, t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { StatusDot } from "@/components/ui/status-dot";
-import { SEGMENTED_GROUP, SEGMENTED_ITEM } from "@/lib/segmented";
+import { FILTER_CHIP, SEGMENTED_GROUP, SEGMENTED_ITEM } from "@/lib/segmented";
 import { useCallback, useMemo, useRef, useState, type UIEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
@@ -60,6 +60,7 @@ import {
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
+import NewRunBanner from "@/components/releases/NewRunBanner";
 import { ReleaseReviewSheet } from "@/components/releases/ReleaseReviewSheet";
 import { ShelfChip } from "@/components/shelf/ShelfChip";
 import {
@@ -98,6 +99,7 @@ import type {
   SettableIssueStatus,
 } from "@/types";
 import { isNotFoundError } from "@/lib/api";
+import { formatRouteReason } from "@/lib/routeReasons";
 import {
   getLedgerKind,
   isIssueInFlight,
@@ -107,6 +109,8 @@ import {
   ISSUE_GRID_COLS,
   issueRowKey,
   MID_COL,
+  SEARCH_COL,
+  SELECT_COL,
   WIDE_COL,
 } from "@/lib/issueLedger";
 import { seriesCoverSrc, seriesSyncLabel } from "@/lib/series-utils";
@@ -114,19 +118,6 @@ import { GRID_LIST_HEADER } from "@/components/data-table/gridColumns";
 
 type IssueFilter =
   "all" | "have" | "in_volume" | "wanted" | "not_wanted" | "not_on_shelf";
-
-const ROUTE_REASON_COPY = (): Record<string, string> => ({
-  no_viable_acquisition_route: t`No download route is configured yet. Enable a DDL, Usenet, or torrent route in Settings.`,
-  route_health_unavailable: t`Route health could not be read. Check the server logs, then refresh this preview.`,
-  disabled: t`Every download route is disabled. Enable one in Settings, along with at least one provider.`,
-  provider_not_configured: t`No Usenet indexer is configured. Add and enable one in Search settings.`,
-  provider_disabled: t`Usenet indexers are configured but disabled. Enable one in Search settings.`,
-  downloader_disabled: t`The Usenet download client is disabled. Choose one in Download client settings.`,
-  client_not_ready: t`The download client is missing its host or API key. Finish configuring it in Settings.`,
-  path_not_ready: t`The configured download directory does not exist on the server. Check the path and any container mounts.`,
-  providers_temporarily_blocked: t`Every provider is in a temporary backoff. This clears on its own — try again shortly.`,
-  unsupported_restart_correlation: t`The selected download client cannot correlate downloads across a restart. Choose a client that can.`,
-});
 
 const ROUTE_REASON_FIX = (): Record<string, { label: string; to: string }> => ({
   provider_not_configured: {
@@ -193,14 +184,6 @@ function SearchMissingButton({
       <Search />
       {missing > 0 ? t`Search ${missing} wanted` : t`Search wanted`}
     </Button>
-  );
-}
-
-function formatRouteReason(reason?: string | null): string {
-  if (!reason) return t`No safe acquisition route is currently ready.`;
-  return (
-    ROUTE_REASON_COPY()[reason] ??
-    t`Search is blocked: ${ph({ reason: reason.replace(/_/g, " ") })}.`
   );
 }
 
@@ -311,6 +294,10 @@ export default function SeriesDetailPage() {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchRunId, setSearchRunId] = useState<string | null>(null);
   const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set());
+  // Select mode, for a list too narrow to always show its tick boxes. It holds
+  // the series it was turned on for, so another series starts without it.
+  const [selectingIn, setSelectingIn] = useState<string | null>(null);
+  const selecting = selectingIn === comicId;
   const shelfEnabled = useShelfEnabled();
   const seriesShelf = useSeriesShelf(comicId);
   const markOnShelf = useMarkOnShelf();
@@ -1112,6 +1099,10 @@ export default function SeriesDetailPage() {
               </div>
             </div>
 
+            {!mangaView && comicId && (
+              <NewRunBanner seriesId={comicId} className="mt-4" />
+            )}
+
             {/* Owned, in progress, the rest: one bar, no percentage score. */}
             {mangaView ? (
               <MangaCoverageBar progress={mangaView.progress} />
@@ -1193,7 +1184,7 @@ export default function SeriesDetailPage() {
           />
         ) : tab === "issues" || tab === "volumes" ? (
           <>
-            <div className="flex shrink-0 flex-wrap items-center gap-3 px-8 py-3">
+            <div className="@container flex shrink-0 flex-wrap items-center gap-3 px-8 py-3">
               <div className="sr-only" data-testid="ledger-label">
                 {ledgerLabel}
               </div>
@@ -1229,6 +1220,21 @@ export default function SeriesDetailPage() {
                   </button>
                 ))}
               </div>
+              {/* 576px beside this padding is the 640px at which the list below
+                  shows its tick boxes by itself. Once on, the button stays, so
+                  that turning the phone leaves a way out. */}
+              <button
+                type="button"
+                className={`${FILTER_CHIP} ${selecting ? "" : "@[576px]:hidden"}`}
+                aria-pressed={selecting}
+                disabled={bulkPending}
+                onClick={() => {
+                  setSelectingIn(selecting ? null : (comicId ?? null));
+                  if (selecting) setSelectedRows(new Set());
+                }}
+              >
+                <Trans>Select</Trans>
+              </button>
               <div className="mono-meta ms-auto" data-testid="ledger-facets">
                 {ledgerFacets.length
                   ? `${total} · ${ledgerFacets.join(" · ")}`
@@ -1236,8 +1242,10 @@ export default function SeriesDetailPage() {
               </div>
             </div>
 
-            {selectedTargets.length > 0 && (
-              <div className="mx-8 mb-2 flex shrink-0 flex-wrap items-center gap-3 rounded-md border border-border-subtle bg-surface-1 px-3 py-1.5">
+            {(selecting || selectedTargets.length > 0) && (
+              <div
+                className={`mx-8 mb-2 flex shrink-0 flex-wrap items-center gap-3 rounded-md border border-border-subtle bg-surface-1 px-3 py-1.5 ${selecting ? "sticky top-15 z-11" : ""}`}
+              >
                 <span
                   className="mono-label"
                   data-testid="issue-selection-count"
@@ -1249,7 +1257,9 @@ export default function SeriesDetailPage() {
                 </span>
                 <IssueStatusMenu
                   disabled={
-                    bulkSetIssueStatus.isPending || savingStatuses.length > 0
+                    selectedTargets.length === 0 ||
+                    bulkSetIssueStatus.isPending ||
+                    savingStatuses.length > 0
                   }
                   trigger={
                     <Button
@@ -1269,7 +1279,9 @@ export default function SeriesDetailPage() {
                     type="button"
                     variant="outline"
                     size="toolbar"
-                    disabled={markOnShelf.isPending}
+                    disabled={
+                      selectedTargets.length === 0 || markOnShelf.isPending
+                    }
                     onClick={() =>
                       void markOnShelf
                         .mark(comicId, {
@@ -1297,7 +1309,8 @@ export default function SeriesDetailPage() {
 
             <div
               ref={keepListScroll}
-              className={`@container min-w-0 md:overflow-x-auto ${headerFits ? "split:min-h-0 split:flex-1 split:overflow-auto" : ""}`}
+              data-selecting={selecting || undefined}
+              className={`group/issues @container min-w-0 md:overflow-x-auto ${headerFits ? "split:min-h-0 split:flex-1 split:overflow-auto" : ""}`}
               data-testid="series-issue-list"
             >
               <div
@@ -1308,10 +1321,7 @@ export default function SeriesDetailPage() {
                   role="row"
                   className={`${GRID_LIST_HEADER} ${ISSUE_GRID_COLS} mx-8 gap-3`}
                 >
-                  <div
-                    role="columnheader"
-                    className={`${MID_COL} flex items-center`}
-                  >
+                  <div role="columnheader" className={SELECT_COL}>
                     <Checkbox
                       checked={
                         allFilteredSelected
@@ -1341,7 +1351,7 @@ export default function SeriesDetailPage() {
                   <div role="columnheader">
                     <Trans>state</Trans>
                   </div>
-                  <div role="columnheader" className="sr-only">
+                  <div role="columnheader" className={`sr-only ${SEARCH_COL}`}>
                     <Trans>search</Trans>
                   </div>
                 </div>
